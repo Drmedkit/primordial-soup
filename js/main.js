@@ -58,6 +58,12 @@ function ontwerpStats() {
     ? bodyStats(spel.multi, spel.membraan, patch, spel.tolerance)
     : buildStats(buildVan(spel.layout), spel.membraan, patch, 1, spel.tolerance);
 }
+function soortBuild(build) {
+  if (!spel.multi) return build;
+  const n = spel.multi.plan.length, gemiddeld = {};
+  for (const [id, aantal] of Object.entries(build)) gemiddeld[id] = aantal / n;
+  return gemiddeld;
+}
 // Voorwaarden voor het vrijspelen gaan over het ontwerp waarmee je nu léft, niet over wat je in de editor neerzet.
 function maakUnlockCtx() {
   return { v: spel.voortgang, generatie: spel.generatie, stats: ontwerpStats(), patch: patchHier() };
@@ -321,8 +327,9 @@ function startGeneratie() {
   const volBuild = huidigBuild();
   // zonder binding-agent geen kolonie meer
   if (!build.bindingAgent || spel.multi) spel.colonySize = 1;
-  // spelersoort in het populatiemodel synchroniseren met je huidige ontwerp
-  spel.species.player.build = volBuild;
+  // spelersoort in het populatiemodel synchroniseren met je huidige ontwerp;
+  // een lichaam telt daar als zijn gemiddelde cel, anders weegt elk extra celletje als ballast
+  spel.species.player.build = soortBuild(volBuild);
   spel.species.player.membraan = spel.membraan;
   spel.species.player.naam = spel.soortnaam;
   spel.player = new Cell(build, spel.membraan, rand(-200, 200), rand(-200, 200), {
@@ -419,6 +426,7 @@ function celDeelt() {
   const { regels, klap } = stapPlaneet(spel.planeet, spel.species, spel.difficulty, spel.generatie);
   if (klap) klapOpPatch(spel.species, klap.pid, klap.factor);
   const groei = applyPlayerGrowth(spel.species, spel.patchId, eff, redenen, spel.planeet);
+  spel.species.player.build = soortBuild(build);
   spel.rapport = stepGeneration(spel.species, { patchId: spel.patchId, build }, spel.planeet);
 
   const naam = PATCHES[spel.patchId].naam;

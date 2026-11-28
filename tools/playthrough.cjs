@@ -138,7 +138,9 @@ function installeerBot() {
 }
 
 (async () => {
-  const browser = await chromium.launch({ args: ['--mute-audio'] });
+  // Playwright's own Chromium if it is installed, otherwise the Chrome on this machine
+  const browser = await chromium.launch({ args: ['--mute-audio'] })
+    .catch(() => chromium.launch({ args: ['--mute-audio'], channel: 'chrome' }));
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   const errors = [];
   page.on('pageerror', e => errors.push('pageerror: ' + e.message + '\n' + (e.stack || '').split('\n').slice(0, 5).join('\n')));
