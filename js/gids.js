@@ -1,0 +1,134 @@
+// PRIMORDIAL SOUP — de gids: uitleg die reageert op wat er gebeurt
+// Geen hints op een klok meer. Elke tip heeft een voorwaarde en verschijnt één
+// keer, op het moment dat hij ergens over gaat — en nooit over iets dat je nog
+// niet kunt. (Naar Thrive's tutorials, die ook aan spelmomenten hangen.)
+
+import { CONSTANTS, PATCHES, MAX_COLONY } from './data.js';
+
+const TOUCH = typeof window !== 'undefined' && (('ontouchstart' in window) || navigator.maxTouchPoints > 0);
+const groen = b => !!(b.chromatophore || b.chloroplast);
+
+// c = { gen, p (speler), b (bouwplan), om (omgeving), nacht, zonPiek, patch, planeet,
+//       kanDelen, colonySize, multi, nieuwePatch, tijd (s in deze generatie) }
+export const ZWEMTIPS = [
+  { id: 'zwem', als: c => c.gen === 1,
+    tekst: TOUCH
+      ? 'Drag anywhere to swim — a joystick appears under your finger. The yellow clouds are glucose: your fuel.'
+      : 'Swim with WASD or the arrow keys. The yellow clouds are glucose: your fuel.' },
+  { id: 'schade', als: c => c.p.comp.atp <= 0.02,
+    tekst: 'No ATP left — your cell is taking damage. Get into a yellow glucose cloud now. The yellow arrow points to the nearest one.' },
+  { id: 'atpLaag', als: c => c.p.comp.atp < c.p.stats.storage * 0.3,
+    tekst: 'Your ATP is running low. Your cell turns glucose into ATP, so follow the yellow arrow to a glucose cloud.' },
+  { id: 'deelKlaar', als: c => c.kanDelen && !c.multi && c.colonySize === 1,
+    tekst: TOUCH
+      ? 'The Divide bar is full! Tap “Divide & evolve” — then you get to redesign your cell.'
+      : 'The Divide bar is full! Press E to divide — then you get to redesign your cell.' },
+  { id: 'bouwstof', als: c => c.w.spelerBouwstof > 0.05,
+    tekst: 'Purple clouds are ammonia, blue ones are phosphate. They are building material: together they fill the Divide bar.' },
+  { id: 'prooi', als: c => c.om.prooi,
+    tekst: TOUCH
+      ? 'You are big enough to swallow that cell. Hold the Engulf button and swim into it — it slows you and costs ATP, but it is a whole meal.'
+      : 'You are big enough to swallow that cell. Hold SPACE and swim into it — it slows you and costs ATP, but it is a whole meal.' },
+  { id: 'jager', als: c => c.om.jager,
+    tekst: 'Red spikes: that cell is a hunter. Its pilus punctures other cells — keep your distance.' },
+  { id: 'groter', als: c => c.om.groter && !c.om.jager,
+    tekst: 'That cell is big enough to swallow you whole. Stay away from anything much bigger than you.' },
+  { id: 'ijzer', als: c => c.om.ijzer && !c.b.rusticyanin,
+    tekst: 'That orange rock is iron. Touch it to soak some up — the first step toward a cell that eats rust.' },
+  { id: 'gif', als: c => (c.p.comp.toxin || 0) >= CONSTANTS.TOXIN_RELEASE_COST,
+    tekst: TOUCH
+      ? 'Your toxin is ready. Tap the Toxin button to release a poison cloud in front of you.'
+      : 'Your toxin is ready. Press F to release a poison cloud in front of you.' },
+  { id: 'reuk', als: c => c.p.stats.neuzen > 0,
+    tekst: 'Your chemoreceptor is working: the arrows around you point to the nearest glucose (yellow), ammonia (purple) and phosphate (blue).' },
+  { id: 'nacht', als: c => c.nacht && groen(c.b),
+    tekst: 'Night has fallen. Your green organelles make nothing without sunlight — live off your reserves until dawn.' },
+  { id: 'kolonie', als: c => c.kanDelen && !!c.b.bindingAgent && !c.multi && c.colonySize < MAX_COLONY,
+    tekst: 'Your binding agent gives you a choice: divide and evolve, or stay joined and grow your colony by one cell.' },
+  { id: 'kolonieGroeit', als: c => c.colonySize >= 2 && !c.multi,
+    tekst: `You are a colony now: more storage and more power, but more upkeep too. Reach ${CONSTANTS.COLONY_SIZE_REQUIRED_FOR_MULTICELLULAR} cells and you can become truly multicellular.` },
+  { id: 'multiKan', als: c => c.colonySize >= CONSTANTS.COLONY_SIZE_REQUIRED_FOR_MULTICELLULAR && !c.multi,
+    tekst: 'Five cells together. Fill the bar once more and you can become multicellular: one body, for good.' },
+  { id: 'lichaamStart', als: c => c.multi && c.p.grown === 1,
+    tekst: 'Every life starts as a single cell. Each time the bar fills, the next cell of your body plan grows on.' },
+  { id: 'lichaamGroei', als: c => c.multi && c.p.grown >= 2,
+    tekst: 'A new cell! It does the job you designed it for, and the whole body shares the energy.' },
+  { id: 'lichaamVol', als: c => c.multi && c.p.grown > 1 && c.p.lichaamVol(),
+    tekst: 'Your body is fully grown. Fill the bar once more to reproduce.' },
+  { id: 'klimaat', als: c => c.p.stats.tolPen > 0.1,
+    tekst: 'This water strains you: the wrong temperature or pressure makes staying alive cost more ATP. Adapt on the Patch Map when you next divide.' },
+  { id: 'nieuwePatch', als: c => c.nieuwePatch && c.tijd > 3,
+    tekst: c => `You have arrived in ${c.patch.naam}. ${PATCHES[c.patchId].info}` },
+  { id: 'ijstijd', als: c => c.patch.eventHier === 'ijstijd' && c.zonPiek > 0,
+    tekst: 'Ice age: the light is dim and the water cold. Photosynthesis gives half of what it did.' },
+  { id: 'meteoor', als: c => c.patch.eventHier === 'meteoor',
+    tekst: 'A meteorite fell in this sea. For a while the water is rich in iron and phosphate.' },
+  { id: 'uitbarsting', als: c => c.patch.eventHier === 'uitbarsting',
+    tekst: 'The vents are erupting: the water is thick with sulfide. Cells that live on it are feasting.' },
+  { id: 'glucoseOp', als: c => c.planeet.glucose < 0.72 && c.tijd > 8,
+    tekst: 'Fewer yellow clouds than before? Free glucose is running out all over the sea. Sooner or later you must make your own food.' },
+];
+
+// e = { gen, netto, hexen, heeftKern, multi, vergrendeld (aantal), tab, gemSpec }
+export const EDITORTIPS = [
+  { id: 'ed1', als: e => !e.multi,
+    tekst: 'Each division gives you 100 mutation points (MP). Pick an organelle on the left, click the grid to place it — and watch the prediction on the right before you confirm.' },
+  { id: 'edNegatief', als: e => e.netto < 0,
+    tekst: 'The prediction is red: this design burns more ATP than it makes, even at rest. Take something off or add power.' },
+  { id: 'edSlot', als: e => e.vergrendeld > 0 && e.gen >= 2,
+    tekst: 'Greyed-out organelles are locked. Each one tells you what to do out in the sea to earn it.' },
+  { id: 'edKlein', als: e => e.hexen >= 8 && !e.heeftKern,
+    tekst: 'Bigger is not automatically better: every hex costs ATP every second. A small cell with the right parts beats a big one with the wrong ones.' },
+  { id: 'edKaart', als: e => e.gen >= 3 && !e.multi,
+    tekst: 'Look at the Patch Map now and then: other seas reward other designs, and you can migrate to a neighbour when you confirm.' },
+  { id: 'edLichaam', als: e => e.multi,
+    tekst: 'Two new tabs. Body Plan decides where each cell of your body sits. Cell Types decides what each kind of cell is good at.' },
+  { id: 'edSpec', als: e => e.multi && e.gemSpec < 0.4,
+    tekst: 'A cell with one job does it better — up to +50%. Copy a cell type, strip it down to a single task, and put those cells side by side.' },
+];
+
+export class Gids {
+  constructor(el) {
+    this.el = el;
+    this.gezien = [];
+    this.actief = null;
+    this.tijd = 0;
+  }
+
+  zetGezien(lijst) { this.gezien = lijst; }
+
+  wis() {
+    this.actief = null;
+    this.el.classList.remove('zichtbaar');
+  }
+
+  // ~10 keer per seconde vanuit de hoofdlus
+  update(dt, c) {
+    if (this.actief) {
+      this.tijd += dt;
+      const nogWaar = this.actief.als(c);
+      // minstens 7 s laten staan; zolang het nog speelt maximaal 14 s
+      if (this.tijd < 7 || (nogWaar && this.tijd < 14)) return;
+      this.wis();
+    }
+    for (const tip of ZWEMTIPS) {
+      if (this.gezien.includes(tip.id) || !tip.als(c)) continue;
+      this.gezien.push(tip.id);
+      this.actief = tip;
+      this.tijd = 0;
+      this.el.textContent = typeof tip.tekst === 'function' ? tip.tekst(c) : tip.tekst;
+      this.el.classList.add('zichtbaar');
+      return tip.id;
+    }
+    return null;
+  }
+}
+
+// De eerste nog niet getoonde editor-tip die nu van toepassing is.
+export function editorTip(gezien, e) {
+  for (const tip of EDITORTIPS) {
+    if (gezien.includes(tip.id) || !tip.als(e)) continue;
+    return tip;
+  }
+  return null;
+}

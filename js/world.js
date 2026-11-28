@@ -34,6 +34,9 @@ export class World {
     this.absorbPulse = 0;
     this.spelerOpname = 0;   // totaal door speler opgenomen (voor efficiëntie)
     this.spelerEngulfs = 0;  // door speler opgeslokte cellen
+    this.spelerBouwstof = 0; // opgenomen ammoniak + fosfaat (voor de uitleg)
+    this.spelerIjzer = 0;    // door speler opgenomen ijzer (voor het vrijspelen van rusticyanine)
+    this.spelerProoien = []; // net opgeslokt: [{ species, build }] — main.js leest dit uit
     this.mergeTimer = 0;
     this.topupTimer = 0;
     this.aiSpawnTimer = 0;
@@ -107,7 +110,8 @@ export class World {
     const d = afstand ?? rand(SPAWN_MIN, LIVE_R * 0.95);
     const cell = new Cell(st?.build || sp.build, st?.membraan || sp.membraan,
       this.player.x + Math.cos(a) * d, this.player.y + Math.sin(a) * d, {
-        species: sp.id, kleur: sp.kleur, gedrag: sp.gedrag, patch: this.patch,
+        species: sp.id, kleur: st?.kleur || sp.kleur, gedrag: sp.gedrag, patch: this.patch,
+        colonySize: 1 + Math.min(3, (st?.build || sp.build).bindingAgent || 0),
       });
     cell.comp.atp = cell.stats.storage;
     cell.comp.glucose = cell.stats.storage;
@@ -184,7 +188,9 @@ export class World {
         if (!COMPOUNDS[c.comp].stored) continue;
         const dd = dist(cell.x, cell.y, c.x, c.y);
         if (dd < c.r + cell.stats.radius * 0.7) {
-          const rate = this.diff.absorb * cell.stats.absorptie * dt;
+          // meer cellen = meer membraan om mee op te nemen
+          const oppervlak = 1 + 0.4 * ((cell.multi ? cell.grown : cell.colonySize) - 1);
+          const rate = this.diff.absorb * cell.stats.absorptie * oppervlak * dt;
           const opname = Math.min(c.amount, rate);
           const ruimte = cell.stats.storage - (cell.comp[c.comp] || 0);
           const echt = clamp(opname, 0, Math.max(0, ruimte));
@@ -193,6 +199,8 @@ export class World {
           if (cell.isPlayer && echt > 0.001) {
             this.absorbPulse = Math.min(1, this.absorbPulse + echt * 2);
             this.spelerOpname += echt;
+            if (c.comp === 'iron') this.spelerIjzer += echt;
+            if (c.comp === 'ammonia' || c.comp === 'phosphates') this.spelerBouwstof += echt;
           }
         }
       }
@@ -206,7 +214,7 @@ export class World {
           k.amount -= echt;
           k.r = Math.max(8, 34 * (k.amount / CONSTANTS.CHUNK_AMOUNT)); // krimpt terwijl je mijnt
           cell.comp.iron = (cell.comp.iron || 0) + echt;
-          if (cell.isPlayer && echt > 0.001) { this.absorbPulse = Math.min(1, this.absorbPulse + echt); this.spelerOpname += echt; }
+          if (cell.isPlayer && echt > 0.001) { this.absorbPulse = Math.min(1, this.absorbPulse + echt); this.spelerOpname += echt; this.spelerIjzer += echt; }
         }
       }
     }
@@ -308,7 +316,10 @@ export class World {
     klein.engulfProgress = (klein.engulfProgress || 0) + dt;
     if (klein.engulfProgress > 1.6) {
       klein.takeDamage(9999, 'opgeslokt');
-      if (groot.isPlayer) this.spelerEngulfs++;
+      if (groot.isPlayer) {
+        this.spelerEngulfs++;
+        this.spelerProoien.push({ species: klein.species, build: { ...klein.build } });
+      }
       // prooi wordt niet meteen voedsel: ze komt in de maag en wordt langzaam verteerd
       const buit = klein.stats.hexCount;
       groot.digesting.push({
@@ -450,6 +461,64 @@ export class World {
 
     // nabije sneeuwlaag: schiet langs je heen → jij voelt snel
     this.tekenSneeuw(ctx, this.snowDichtbij, 1.25, 0.22, cam, w, h, t);
+  }
+
+  // Dichtstbijzijnde wolk van een stof (of null)
+  naaste(comp, max = 1700) {
+    const p = this.player;
+    let beste = null, bd = max;
+    for (const c of this.clouds) {
+      if (c.comp !== comp || c.amount < 0.15) continue;
+      const d = dist(p.x, p.y, c.x, c.y);
+      if (d < bd) { bd = d; beste = c; }
+    }
+    if (comp === 'iron') {
+      for (const k of this.chunks) {
+        const d = dist(p.x, p.y, k.x, k.y);
+        if (d < bd) { bd = d; beste = k; }
+      }
+    }
+    return beste ? { x: beste.x, y: beste.y, d: bd } : null;
+  }
+
+  // Reukzin: pijltjes rond de speler naar de dichtstbijzijnde wolk per stof.
+  // `stoffen` komt van main.js: alles met een chemoreceptor, alleen glucose bij honger.
+  tekenReuk(ctx, cam, w, h, stoffen) {
+    const p = this.player;
+    const px = p.x - cam.x + w / 2, py = p.y - cam.y + h / 2;
+    const ring = p.stats.radius + 30;
+    for (const comp of stoffen) {
+      const n = this.naaste(comp);
+      if (!n || n.d < p.stats.radius + 70) continue; // je zit er al bijna in
+      const a = Math.atan2(n.y - p.y, n.x - p.x);
+      const sterkte = clamp(1.15 - n.d / 1700, 0.3, 1);
+      const x = px + Math.cos(a) * ring, y = py + Math.sin(a) * ring;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(a);
+      ctx.fillStyle = hexAlpha(COMPOUNDS[comp].kleur, 0.35 + 0.55 * sterkte);
+      ctx.beginPath();
+      ctx.moveTo(11, 0); ctx.lineTo(-5, -6.5); ctx.lineTo(-1.5, 0); ctx.lineTo(-5, 6.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  // Wat is er vlakbij de speler? Voor de uitleg die op gebeurtenissen reageert.
+  omgeving() {
+    const p = this.player;
+    const uit = { prooi: false, jager: false, groter: false, ijzer: false };
+    for (const c of this.cells) {
+      if (c === p || c.dood) continue;
+      const d = dist(p.x, p.y, c.x, c.y);
+      if (d > 320) continue;
+      if (p.stats.hexCount >= c.stats.hexCount * CONSTANTS.ENGULF_SIZE_RATIO && p.stats.mem.fysiek <= 1.05) uit.prooi = true;
+      if (c.stats.pili > 0) uit.jager = true;
+      if (c.stats.hexCount >= p.stats.hexCount * CONSTANTS.ENGULF_SIZE_RATIO && c.stats.mem.fysiek <= 1.05) uit.groter = true;
+    }
+    for (const k of this.chunks) if (dist(p.x, p.y, k.x, k.y) < 380) uit.ijzer = true;
+    return uit;
   }
 
   tekenSneeuw(ctx, laag, factor, alpha, cam, w, h, t) {

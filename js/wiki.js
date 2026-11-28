@@ -6,6 +6,7 @@
 import { ORGANELLES, MEMBRANES, COMPOUNDS, PROCESSES, PATCHES, CONSTANTS } from './data.js';
 import { formatNum, hexAlpha, TAU, clamp } from './util.js';
 import { tekenMiniGlyph } from './editor.js';
+import { UNLOCKS } from './voortgang.js';
 
 // ── echte-biologie notities ──
 const BIO_ORG = {
@@ -26,6 +27,7 @@ const BIO_ORG = {
   bindingAgent: 'Cell-adhesion molecules let cells stick together after dividing — the real first step toward multicellular life.',
   toxisome: 'Microbes wage chemical war. Bacteria make pore-forming toxins (bacteriocins) to kill rivals; producing them costs real energy.',
   toxinVacuole: 'A larger store of pore-forming cytotoxin. Same real chemical warfare, scaled up — and even more ATP-hungry.',
+  chemoreceptor: 'Real microbes smell their way to food. Receptor proteins in the membrane sense a chemical getting stronger or weaker, and the cell steers up the gradient — chemotaxis. E. coli does it with a run-and-tumble swim.',
   lysosome: 'A sac of digestive enzymes that breaks down engulfed material. That is its exact job in your own cells.',
 };
 
@@ -49,11 +51,21 @@ const MECHANICS = [
   { t: 'Division & evolution', b: 'Gather ammonia and phosphate to fill the division bar. Dividing opens the editor, where you spend mutation points (MP) to redesign your cell. How well you did feeds your population.' },
   { t: 'Engulfing & digestion', b: 'If you are at least 1.5× bigger than a cell (and have no rigid wall), hold to engulf it. It is then digested over time — tough cell walls resist, and a lysosome speeds it up. AI hunters can engulf you too.' },
   { t: 'Toxins', b: 'A toxin organelle builds cytotoxin from ATP. Release it as a spreading cloud that damages cells caught inside. A tougher (toxin-resistant) membrane shrugs it off; you are immune to your own toxin.' },
-  { t: 'Colonies (multicellular)', b: 'With a binding agent you can stay joined after dividing, forming a colony. Each extra cell multiplies storage, power, size and hit points — but also upkeep. The real first step to becoming many-celled.' },
+  { t: 'Earning organelles', b: 'You do not simply buy an organelle: you earn it by living the life that leads to it. Soak up iron and you learn to eat it; make enough ATP and you can afford a nucleus; live two generations with two chromatophores and one becomes a chloroplast. Every locked card in the editor tells you what to do, and how far along you are.' },
+  { t: 'Your journey', b: 'The line under your bars shows the next step of your lineage: divide, make your own food, grow a nucleus, take a partner organelle, stay together as a colony, become multicellular, divide the work, and finally grow a body too big for a microscope. The full list is on the Report tab.' },
+  { t: 'Endosymbiosis in play', b: 'Once you have a nucleus, engulfing the same kind of cell three times gives one of them a chance to survive inside you. Green cells become a chloroplast, breathing cells a mitochondrion, sulfur cells a chemoplast — unlocked for free. It is the fast road to the organelles that power big cells.' },
+  { t: 'Colonies', b: 'With a binding agent you can stay joined after dividing, forming a colony of identical cells. Each extra cell adds storage, power, size and hit points — but also upkeep. Reach five cells and you can take the real step: becoming multicellular.' },
+  { t: 'Becoming multicellular', b: 'A colony of five can bind itself into one body, for good. From then on every life starts as a single cell and grows the rest of the body cell by cell: each time the bar fills, the next cell of your plan grows on. When the body is complete, fill the bar once more to reproduce.' },
+  { t: 'Body plan & cell types', b: 'A multicellular species is designed on two tabs. Cell Types holds the kinds of cell you have: copy one and change it, and every cell of that type changes with it. Body Plan decides where each cell sits and in what order it grows. Cell 1 is special: it is the cell you start life as, so it has to survive alone.' },
+  { t: 'Division of labour', b: 'A cell that does one job does it better: a specialised cell works up to 50% harder, and cells sitting next to their own kind gain another 5% per neighbour. A cell that tries to do everything gets nothing. This is why bodies are made of tissues — and why a cell type may be unable to live alone, as long as the body as a whole balances.' },
+  { t: 'A sense of smell', b: 'A chemoreceptor puts arrows around your cell that point to the nearest glucose, ammonia and phosphate. Without one you only get a single arrow to glucose, and only when you are running out of energy.' },
+  { t: 'The sea changes: glucose', b: 'The young sea is full of free glucose, but life eats it faster than it forms. Every generation there is a little less. Grazing on sugar clouds works at first and then slowly stops working: sooner or later a lineage has to make its own food from sunlight, sulfide or iron — or eat those that do.' },
+  { t: 'The sea changes: oxygen', b: 'There is little oxygen at first. Every photosynthesising cell in the sea — yours included — makes it as waste, and it builds up generation by generation. The more oxygen, the more ATP a metabolosome or mitochondrion gets out of its glucose.' },
+  { t: 'Ice ages, meteorites, eruptions', b: 'Now and then the planet throws something at you. An ice age halves the sunlight and chills every sea for a few generations; the first one follows the rise of oxygen and is announced a generation ahead. A meteorite kills many cells in one patch but leaves iron and phosphate behind. An eruption floods the deep with sulfide. The Report and the Patch Map show what is going on.' },
   { t: 'Environmental tolerance', b: 'Each patch has a temperature and pressure. Outside your comfort zone, upkeep rises sharply. Spend MP in the editor to adapt your tolerance toward a patch before you migrate there.' },
   { t: 'Day & night', b: 'Sunlight rises and falls over a cycle, so photosynthesis is strong at midday and useless at night. The deep sea is permanent night — only chemosynthesis and scavenging work there.' },
-  { t: 'Patches & migration', b: 'The world is a map of six patches from sunlit tide pool to the volcanic vent. Each favours different strategies. Migrate between neighbours via the patch map when you divide.' },
-  { t: 'Auto-evolution & population', b: 'Rival species evolve and their populations rise and fall each generation based on how well they fit each patch — just like natural selection. Your own population grows when you thrive and shrinks when you struggle.' },
+  { t: 'Patches & migration', b: 'The world is a map of six patches from sunlit tide pool to the volcanic vent. Each favours different strategies. Migrate between neighbours via the patch map when you divide: about a third of your population there travels with you, and the rest lives on where it was.' },
+  { t: 'Auto-evolution & population', b: 'Rival species try small changes every generation — gaining an organelle, losing one, swapping one — and keep only what fits their sea better. Their populations rise and fall with that fit, and a species that dies out makes room for a new one splitting off. Your own species is in the same model: your design sets how much of a patch you can hold, your swimming how fast you get there.' },
 ];
 
 const CATS = ['Organelles', 'Membranes', 'Compounds', 'Mechanics', 'Patches', 'Lessons'];
@@ -65,6 +77,7 @@ const LESSONS = [
   { id: 'grootte', naam: 'Size & Energy', kleur: '#6db4ff', teaser: 'Why a bigger cell wastes less — surface vs volume.', hint: 'Grow your cell to 8 hexes', content: true },
   { id: 'endosymbiose', naam: 'Endosymbiosis', kleur: '#ff8f7a', teaser: 'How a cell swallowed a bacterium and kept it forever.', hint: 'Engulf another cell', content: true },
   { id: 'fotosynthese', naam: 'Photosynthesis', kleur: '#ffd970', teaser: 'Sunlight + water + CO₂ → food and the air we breathe.', hint: 'Build a chromatophore or chloroplast', content: true },
+  { id: 'arbeidsdeling', naam: 'Division of Labour', kleur: '#ff8f7a', teaser: 'Why a body of specialists beats a crowd of all-rounders.', hint: 'Grow a colony of two cells', content: true },
   { id: 'zuurstof', naam: 'The Oxygen Revolution', kleur: '#bfe9ff', teaser: 'How the gas that poisoned life became its greatest fuel.', hint: 'Dive to a low-oxygen patch, or build a mitochondrion', content: true },
 ];
 let unlockedIds = new Set(['entropy']);
@@ -148,6 +161,7 @@ function lesArtikel(id) {
   if (id === 'fotosynthese') return terug + fotosynthesePagina();
   if (id === 'grootte') return terug + groottePagina();
   if (id === 'zuurstof') return terug + zuurstofPagina();
+  if (id === 'arbeidsdeling') return terug + arbeidsdelingPagina();
   return terug + '<div class="ent-wrap"><p class="ent-lead">This lesson is coming soon.</p></div>';
 }
 
@@ -177,6 +191,7 @@ function organelLijst() {
       <details class="wiki-meer">
         <summary>What it does</summary>
         <p>${o.uitleg}</p>
+        ${UNLOCKS[id] ? `<p class="wiki-bio"><span>How to earn it</span> ${UNLOCKS[id].hoe}</p>` : ''}
         <p class="wiki-bio"><span>Real biology</span> ${BIO_ORG[id] || ''}</p>
       </details>
     </article>`).join('');
@@ -403,6 +418,8 @@ function startSims() {
   const cyclus = document.querySelector('#wiki-inhoud canvas[data-sim="fotocyclus"]');
   const grootte = document.querySelector('#wiki-inhoud canvas[data-sim="grootte"]');
   const zuurstof = document.querySelector('#wiki-inhoud canvas[data-sim="zuurstof"]');
+  const arbeid = document.querySelector('#wiki-inhoud canvas[data-sim="arbeid"]');
+  if (arbeid) simArbeid(arbeid);
   if (diff) simDiffusion(diff);
   if (pump) simPump(pump);
   if (sel) simSelectie(sel);
@@ -909,8 +926,9 @@ function endosymbiosePagina() {
       <h3>5 · In the game</h3>
       <p>This is exactly your <b>engulf</b> and <b>digestion</b> mechanic. Swallowing a cell and digesting it is
       a one-off meal. The <b>mitochondrion</b> and <b>chloroplast</b> organelles are the partnership kept — a
-      permanent jump in energy. You unlock them by becoming eukaryotic (building a <b>nucleus</b>), the same
-      leap the first complex cells made.</p>
+      permanent jump in energy. With a <b>nucleus</b> you can earn them the way it really happened: engulf the
+      same kind of cell three times and one survives inside you, as a chloroplast, mitochondrion or chemoplast.
+      (You can also evolve them the slow way, by living two generations with their simpler forerunner.)</p>
     </section>
   </div>`;
 }
@@ -997,6 +1015,136 @@ function simEndo(cv) {
 // ─────────────────────────────────────────────────────────────
 //  THE OXYGEN REVOLUTION — stijgende O₂ doet anaëroben uitsterven
 // ─────────────────────────────────────────────────────────────
+function arbeidsdelingPagina() {
+  return `
+  <div class="ent-wrap">
+    <h1 class="ent-titel">Division of labour</h1>
+    <p class="ent-lead">A single cell has to do everything itself: find food, turn it into energy, move, defend
+    itself, copy itself. A body does not. In a body, <b>different cells do different jobs</b> — and a cell
+    that only has one job can become very, very good at it.</p>
+
+    <section class="ent-sec">
+      <h3>1 · Twelve cells, two ways to organise them</h3>
+      <p>Below are twelve cells stuck together. Drag the slider. On the left every cell is an all-rounder:
+      half its insides make food, half push the body forward. On the right the same twelve cells have split
+      into two teams — food makers and swimmers — each packed with a single kind of machinery.</p>
+      <div class="ent-sim">
+        <canvas data-sim="arbeid" width="560" height="230"></canvas>
+        <div class="ent-knoppen">
+          <input type="range" id="arbeid-slider" min="0" max="1" step="0.01" value="0.1" class="ent-slider">
+          <span id="arbeid-readout" class="ent-readout"></span>
+        </div>
+      </div>
+      <p class="ent-cap">Same cells, same total machinery. The specialised body simply gets more out of it.</p>
+    </section>
+
+    <section class="ent-sec">
+      <h3>2 · Why specialists win</h3>
+      <p>A cell that does two things has to keep two sets of machinery running, in each other’s way, and can
+      never be shaped quite right for either. A muscle cell is almost nothing but pulling fibres. A red blood
+      cell throws away its own nucleus to make room for more oxygen-carrying protein. A leaf cell is stuffed
+      with chloroplasts. None of them could survive alone for a day — and together they outperform any single
+      cell by a huge margin.</p>
+      <p>Cells of one kind also work best <b>side by side</b>. That is what a tissue is: muscle next to muscle,
+      so the pull adds up; gut lining next to gut lining, so nothing leaks through.</p>
+    </section>
+
+    <section class="ent-sec">
+      <h3>3 · The price</h3>
+      <p>Specialists depend on each other. Take the swimmers away and the food makers drift; take the food
+      makers away and the swimmers starve. And there is a deeper catch: every body, however complicated, has to
+      get through a moment when it is <b>one cell</b> again. You started as a single fertilised egg. That one
+      cell had to carry the plan for all the others — and stay alive on its own while it began to build them.</p>
+      <p>All your cells have the same DNA. What makes a nerve cell different from a skin cell is which genes are
+      switched on. Real life found this trick many times: in animals, in plants, in fungi, in seaweeds. The
+      green alga <i>Volvox</i> is the simplest version — a ball of a few thousand swimmer cells with a handful
+      of big reproductive cells inside, and nothing else.</p>
+    </section>
+
+    <section class="ent-sec">
+      <h3>4 · In the game</h3>
+      <p>With a <b>binding agent</b> your cells stay together as a colony of identical cells. At five cells you
+      can become <b>multicellular</b>, and the editor gains two tabs. On <b>Cell Types</b> you copy a cell and
+      strip it down to one task: the fewer different organelles it carries, the higher its specialisation and
+      the harder it works (up to +50%). On <b>Body Plan</b> you decide where each cell goes; cells next to
+      their own kind gain a little more.</p>
+      <p>Cell 1 of your plan is the cell you start every life as. It has to survive alone and gather enough to
+      grow cell 2 — so do not make it a helpless specialist. That is the same problem every egg has solved.</p>
+    </section>
+  </div>`;
+}
+
+function simArbeid(cv) {
+  const ctx = cv.getContext('2d'), w = cv.width, h = cv.height;
+  const slider = document.getElementById('arbeid-slider');
+  const ro = document.getElementById('arbeid-readout');
+  // twaalf cellen in een hexcluster; links de voedselmakers, rechts de zwemmers
+  const plekken = [];
+  for (let q = -2; q <= 2; q++) for (let r = -1; r <= 1; r++) {
+    if (Math.abs(q + r * 0.5) > 1.8) continue;
+    plekken.push({ x: (q + r * 0.5) * 44, y: r * 38 });
+  }
+  plekken.sort((a, b) => a.x - b.x);
+  const cellen = plekken.slice(0, 12).map((p, i, alle) => ({ ...p, team: i < alle.length / 2 ? 0 : 1, fase: i * 1.7 }));
+  const GROEN = [143, 212, 106], BLAUW = [127, 196, 255], GRIJS = [150, 190, 180];
+  const meng = (a, b, t) => `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * t)).join(',')})`;
+  let t = 0;
+  const stap = () => {
+    t += 1 / 60;
+    const s = slider ? parseFloat(slider.value) : 0.1;
+    const bonus = 0.5 * s + 0.1 * s; // specialisatie + buren van hetzelfde soort
+    ctx.clearRect(0, 0, w, h);
+    const cx = 175, cy = h / 2 - 4;
+    // zwemmers duwen het lichaam: meer specialisatie = meer golf
+    for (const c of cellen) {
+      const kleur = meng(GRIJS, c.team === 0 ? GROEN : BLAUW, s);
+      const x = cx + c.x + Math.sin(t * (1 + bonus * 2)) * 2 * (1 + s * 3), y = cy + c.y;
+      if (c.team === 1) {
+        ctx.strokeStyle = meng(GRIJS, BLAUW, s);
+        ctx.globalAlpha = 0.25 + 0.6 * s;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(x + 16, y);
+        for (let k = 1; k <= 6; k++) ctx.lineTo(x + 16 + k * 5, y + Math.sin(t * 9 + k + c.fase) * (2 + 5 * s) * (k / 6));
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+      ctx.beginPath(); ctx.arc(x, y, 19, 0, TAU);
+      ctx.fillStyle = kleur; ctx.globalAlpha = 0.22; ctx.fill(); ctx.globalAlpha = 1;
+      ctx.strokeStyle = kleur; ctx.lineWidth = 1.8; ctx.stroke();
+      // inhoud: twee soorten gereedschap die langzaam één soort worden
+      for (let k = 0; k < 4; k++) {
+        const a = TAU * k / 4 + c.fase;
+        const groenDeel = c.team === 0 ? (k < 2 + 2 * s) : (k < 2 - 2 * s);
+        ctx.fillStyle = groenDeel ? `rgb(${GROEN.join(',')})` : `rgb(${BLAUW.join(',')})`;
+        ctx.beginPath(); ctx.arc(x + Math.cos(a) * 8, y + Math.sin(a) * 8, 3.4, 0, TAU); ctx.fill();
+      }
+    }
+    // balken: opbrengst van hetzelfde aantal cellen
+    const bx = 372, breed = 150;
+    const balk = (y, label, kleur) => {
+      ctx.fillStyle = 'rgba(216,242,232,0.6)';
+      ctx.font = '12px "IBM Plex Mono", monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText(label, bx, y - 8);
+      ctx.fillStyle = 'rgba(216,242,232,0.1)';
+      ctx.fillRect(bx, y, breed, 12);
+      ctx.fillStyle = kleur;
+      ctx.fillRect(bx, y, breed * (1 + bonus) / 1.6, 12);
+      ctx.strokeStyle = 'rgba(216,242,232,0.35)';
+      ctx.beginPath(); ctx.moveTo(bx + breed / 1.6, y - 3); ctx.lineTo(bx + breed / 1.6, y + 15); ctx.stroke();
+    };
+    balk(70, 'Food made', `rgb(${GROEN.join(',')})`);
+    balk(130, 'Thrust', `rgb(${BLAUW.join(',')})`);
+    ctx.fillStyle = 'rgba(216,242,232,0.4)';
+    ctx.font = '10px "IBM Plex Mono", monospace';
+    ctx.fillText('| = twelve all-rounders', bx, 172);
+    if (ro) ro.textContent = s < 0.15 ? 'twelve all-rounders' : s > 0.85 ? `two teams of specialists · +${Math.round(bonus * 100)}%` : `+${Math.round(bonus * 100)}% from the same cells`;
+    simIds.push(requestAnimationFrame(stap));
+  };
+  stap();
+}
+
 function zuurstofPagina() {
   return `
   <div class="ent-wrap">
@@ -1030,10 +1178,12 @@ function zuurstofPagina() {
 
     <section class="ent-sec">
       <h3>3 · In the game</h3>
-      <p>This is why your <b>mitochondrion</b>’s respiration needs <b>oxygen</b> and pays back so much ATP.
-      Sunlit patches are oxygen-rich thanks to photosynthesis; the deep sea and vents are oxygen-poor refuges
-      where anaerobic chemosynthesis still rules. Your choice of metabolism has to match the oxygen of the
-      patch you live in — just as life had to, two billion years ago.</p>
+      <p>The sea you start in holds only about a third of the oxygen it will end with. Every photosynthesising
+      cell — the green rivals, and you, if you build chromatophores or chloroplasts — adds to it, and the
+      Report shows the level climbing generation by generation. That is why your <b>metabolosome</b> and
+      <b>mitochondrion</b> keep getting stronger as the game goes on. The deep sea and the vents stay
+      oxygen-poor refuges where chemosynthesis still rules. And just as on the real Earth, the oxygen wave is
+      followed by an <b>ice age</b>.</p>
     </section>
   </div>`;
 }

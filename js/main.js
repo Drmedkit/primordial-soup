@@ -1,23 +1,28 @@
 // OERSOEP — hoofdlus: spelstatus, invoer, HUD, overlays
 
-import { PATCHES, COMPOUNDS, STARTER_BUILD, STARTER_PATCH, RIVAL_SPECIES, SYLLABLES, DIFFICULTY, STARTER_DIFFICULTY, MAX_COLONY } from './data.js';
-import { Cell, setUpkeepMul } from './cell.js';
+import { PATCHES, COMPOUNDS, CONSTANTS, STARTER_BUILD, STARTER_PATCH, SYLLABLES, DIFFICULTY, STARTER_DIFFICULTY, MAX_COLONY, ORGANELLES } from './data.js';
+import { Cell, setUpkeepMul, buildStats, bodyStats, buildVan, lichaamBuild, lichaamInfo } from './cell.js';
 import { World } from './world.js';
 import { Editor } from './editor.js';
-import { initSpeciesState, stepGeneration, applyPlayerGrowth, applyPlayerDeath, snapshotPopulaties } from './autoevo.js';
-import { clamp, lerp, hexAlpha, formatNum, pick, TAU, rand, DPR } from './util.js';
+import { initSpeciesState, herstelSpecies, stepGeneration, applyPlayerGrowth, applyPlayerDeath, snapshotPopulaties, migreerSpeler, klapOpPatch } from './autoevo.js';
+import { nieuwePlaneet, patchNu, stapPlaneet, planeetStatus } from './planeet.js';
+import { nieuweVoortgang, voortgangUitOudeSave, checkUnlocks, isUnlocked, telDeling, telEngulf, checkMijlpalen, volgendeStap, REIS } from './voortgang.js';
+import { Gids } from './gids.js';
+import { clamp, lerp, hexAlpha, formatNum, pick, rand, DPR } from './util.js';
 import { meetFrame } from './perf.js';
 import { dayFactor, dagFase } from './daynight.js';
 import { openWiki, sluitWiki, setUnlocked, lessonNaam } from './wiki.js';
-import { startAmbience, stopAmbience, toggleSound, soundOn, sfx } from './audio.js';
+import { startAmbience, stopAmbience, toggleSound, sfx } from './audio.js';
 
 const SAVE_KEY = 'oersoep-save-v1';
+const DEBUG = new URLSearchParams(location.search).has('debug');
+const TYPE_KLEUREN = ['#45ffc7', '#ffd970', '#ff8f7a', '#9fd46a', '#8fa8ff'];
 
 const canvas = document.getElementById('spel-canvas');
 const ctx = canvas.getContext('2d');
 
 const spel = {
-  status: 'titel', // titel | zwemmen | editor | dood
+  status: 'titel', // titel | zwemmen | editor | dood | moment
   generatie: 1,
   soortnaam: '',
   difficulty: STARTER_DIFFICULTY,
@@ -25,18 +30,38 @@ const spel = {
   tolerance: { temp: PATCHES[STARTER_PATCH].temp, pressure: PATCHES[STARTER_PATCH].pressure },
   layout: [{ id: 'cytoplasm', q: 0, r: 0 }, { id: 'cytoplasm', q: 1, r: 0 }, { id: 'cytoplasm', q: 0, r: 1 }],
   membraan: 'single',
+  multi: null,          // meercellig: { types: [{ kleur, layout }], plan: [{ t, q, r }] }
   patchId: STARTER_PATCH,
   species: initSpeciesState(),
+  planeet: nieuwePlaneet(),
+  voortgang: nieuweVoortgang(),
   world: null,
   player: null,
   cam: { x: 0, y: 0 },
+  zoom: 1,
   toetsen: {},
-  hintIndex: 0,
-  hintTimer: 0,
   rapport: null,
   eff: null, // efficiëntie-tracker van de huidige generatie
   unlocked: ['entropy'], // ontgrendelde Codex-lessen
+  nieuwePatch: false,
+  unlockCtx: null,
 };
+
+const gids = new Gids(document.getElementById('hint'));
+
+// ——— afgeleide toestand ———
+function patchHier() { return patchNu(spel.patchId, spel.planeet); }
+function huidigBuild() { return spel.multi ? lichaamBuild(spel.multi) : buildVan(spel.layout); }
+function ontwerpStats() {
+  const patch = patchHier();
+  return spel.multi
+    ? bodyStats(spel.multi, spel.membraan, patch, spel.tolerance)
+    : buildStats(buildVan(spel.layout), spel.membraan, patch, 1, spel.tolerance);
+}
+// Voorwaarden voor het vrijspelen gaan over het ontwerp waarmee je nu léft, niet over wat je in de editor neerzet.
+function maakUnlockCtx() {
+  return { v: spel.voortgang, generatie: spel.generatie, stats: ontwerpStats(), patch: patchHier() };
+}
 
 // ontgrendelvoorwaarden per les (op gameplay-mijlpalen)
 const LESSON_UNLOCK = {
@@ -46,36 +71,79 @@ const LESSON_UNLOCK = {
   endosymbiose: s => s.engulfs >= 1,
   fotosynthese: s => s.fotosynth,
   zuurstof: s => s.mitochondrion || s.laagO2,
+  arbeidsdeling: s => s.kolonie >= 2 || s.multi,
 };
 
-function checkUnlocks() {
+function checkLessen() {
+  const b = huidigBuild();
   const s = {
     generatie: spel.generatie,
     hexen: spel.player ? spel.player.stats.hexPerCel : 0,
-    engulfs: spel.world ? spel.world.spelerEngulfs : 0,
-    fotosynth: spel.layout.some(o => o.id === 'chromatophore' || o.id === 'chloroplast'),
-    mitochondrion: spel.layout.some(o => o.id === 'mitochondrion'),
+    engulfs: spel.voortgang.engulfs,
+    fotosynth: !!(b.chromatophore || b.chloroplast),
+    mitochondrion: !!b.mitochondrion,
     laagO2: PATCHES[spel.patchId].ambient.oxygen < 0.5,
+    kolonie: spel.colonySize,
+    multi: !!spel.multi,
   };
   let nieuw = false;
   for (const [id, test] of Object.entries(LESSON_UNLOCK)) {
     if (!spel.unlocked.includes(id) && test(s)) {
       spel.unlocked.push(id);
-      if (id !== 'entropy') toonLesToast(lessonNaam(id));
+      if (id !== 'entropy') toonToast('📖 New Codex lesson unlocked', lessonNaam(id));
       nieuw = true;
     }
   }
   if (nieuw) { setUnlocked(spel.unlocked); bewaar(); }
 }
 
-let lesToastTimer = null;
-function toonLesToast(naam) {
+// ——— toasts: één tegelijk, de rest wacht in de rij ———
+const toastRij = [];
+let toastBezig = false;
+function toonToast(kop, naam, soort = '') {
+  toastRij.push({ kop, naam, soort });
+  if (!toastBezig) volgendeToast();
+}
+function volgendeToast() {
+  const t = toastRij.shift();
   const el = document.getElementById('lesson-toast');
-  el.innerHTML = `📖 New Codex lesson unlocked<br><strong>${naam}</strong>`;
+  if (!t) { toastBezig = false; return; }
+  toastBezig = true;
+  el.className = t.soort;
+  el.innerHTML = `${t.kop}<br><strong>${t.naam}</strong>`;
   el.classList.add('zichtbaar');
   sfx.deel();
-  clearTimeout(lesToastTimer);
-  lesToastTimer = setTimeout(() => el.classList.remove('zichtbaar'), 5000);
+  setTimeout(() => { el.classList.remove('zichtbaar'); setTimeout(volgendeToast, 450); }, 4200);
+}
+
+// vrijspelen + mijlpalen nalopen; `gedeeld` = net een generatie afgerond
+function checkVoortgang(gedeeld = false, stil = false) {
+  const v = spel.voortgang;
+  const nieuwOrg = checkUnlocks(maakUnlockCtx());
+  if (!stil) for (const id of nieuwOrg) toonToast('🔓 New organelle unlocked', ORGANELLES[id].naam, 'unlock');
+  const info = spel.multi ? lichaamInfo(spel.multi) : null;
+  const nieuwReis = checkMijlpalen(v, {
+    build: huidigBuild(), colonySize: spel.colonySize, multi: !!spel.multi,
+    typesInGebruik: info ? info.typesInGebruik : 1, gedeeld,
+    macroKlaar: !!(info && info.macro && spel.player && spel.player.lichaamVol()),
+  });
+  for (const id of nieuwReis) {
+    const m = REIS.find(r => r.id === id);
+    toonToast('★ Journey', m.naam, 'reis');
+  }
+  if (nieuwOrg.length || nieuwReis.length) { zetReisHud(); bewaar(); }
+  return { nieuwOrg, nieuwReis };
+}
+
+function zetReisHud() {
+  const el = document.getElementById('reis-hud');
+  const stap = volgendeStap(spel.voortgang);
+  if (!stap) {
+    el.innerHTML = '<b>★ Journey complete</b><span>Your lineage outgrew the microscope. Keep evolving as long as you like.</span>';
+    return;
+  }
+  const nr = REIS.indexOf(stap) + 1;
+  el.innerHTML = `<b>Next · ${stap.naam}</b> <small>${nr}/${REIS.length}</small><span>${stap.doel}</span>`;
 }
 
 // huidige spelerpopulatie in de patch waar je nu zwemt
@@ -97,6 +165,7 @@ resize();
 
 // ——— invoer ———
 addEventListener('keydown', e => {
+  if (e.target && e.target.tagName === 'INPUT') return;
   spel.toetsen[e.key.toLowerCase()] = true;
   if (e.key === '?' || e.key === 'h') document.getElementById('help').classList.toggle('open');
   if (e.key === 'm') {
@@ -105,6 +174,7 @@ addEventListener('keydown', e => {
   }
 });
 addEventListener('keyup', e => { spel.toetsen[e.key.toLowerCase()] = false; });
+addEventListener('blur', () => { spel.toetsen = {}; });
 
 function stuurRichting() {
   let x = 0, y = 0;
@@ -136,7 +206,7 @@ function joyThumbZet(x, y) {
 
 addEventListener('pointerdown', e => {
   if (spel.status !== 'zwemmen' || e.pointerType !== 'touch') return;
-  if (e.target.closest('button, .paneel')) return; // laat HUD-knoppen werken
+  if (e.target.closest('button, .paneel, #reis-hud')) return; // laat HUD-knoppen werken
   e.preventDefault();
   joy.active = true; joy.id = e.pointerId;
   joy.baseX = e.clientX; joy.baseY = e.clientY;
@@ -186,7 +256,7 @@ function genereerNaam() {
 }
 
 // ——— spel starten ———
-function nieuwSpel(difficulty = STARTER_DIFFICULTY) {
+function nieuwSpel(difficulty = STARTER_DIFFICULTY, opties = {}) {
   spel.generatie = 1;
   spel.difficulty = difficulty;
   spel.colonySize = 1;
@@ -197,11 +267,14 @@ function nieuwSpel(difficulty = STARTER_DIFFICULTY) {
     return Array.from({ length: n }, (_, i) => ({ id, q: posities[i][0], r: posities[i][1] }));
   });
   spel.membraan = 'single';
+  spel.multi = null;
   spel.patchId = STARTER_PATCH;
   spel.species = initSpeciesState();
   spel.species.player.naam = spel.soortnaam;
+  spel.planeet = nieuwePlaneet();
+  spel.voortgang = nieuweVoortgang();
+  if (opties.sandbox) spel.voortgang.sandbox = true;
   spel.rapport = null;
-  spel.hintIndex = 0;
   spel.unlocked = ['entropy'];
   setUnlocked(spel.unlocked);
   setUpkeepMul(DIFFICULTY[spel.difficulty].upkeep);
@@ -220,7 +293,11 @@ function laadSpel() {
       tolerance: data.tolerance || { temp: PATCHES[STARTER_PATCH].temp, pressure: PATCHES[STARTER_PATCH].pressure },
       unlocked: data.unlocked && data.unlocked.length ? data.unlocked : ['entropy'],
       layout: data.layout, membraan: data.membraan, patchId: data.patchId,
-      species: data.species, rapport: null, hintIndex: 99,
+      species: herstelSpecies(data.species), rapport: null,
+      multi: data.multi || null,
+      // saves van vóór de uitbreiding: de zee begint vers, je houdt wat je al gebouwd had
+      planeet: data.planeet || nieuwePlaneet(),
+      voortgang: data.voortgang || voortgangUitOudeSave(data.layout, data.generatie),
     });
     setUnlocked(spel.unlocked);
     setUpkeepMul(DIFFICULTY[spel.difficulty].upkeep);
@@ -230,39 +307,48 @@ function laadSpel() {
 
 function bewaar() {
   localStorage.setItem(SAVE_KEY, JSON.stringify({
+    versie: 2,
     generatie: spel.generatie, soortnaam: spel.soortnaam, difficulty: spel.difficulty,
     colonySize: spel.colonySize, tolerance: spel.tolerance, unlocked: spel.unlocked,
     layout: spel.layout, membraan: spel.membraan, patchId: spel.patchId, species: spel.species,
+    multi: spel.multi, planeet: spel.planeet, voortgang: spel.voortgang,
   }));
 }
 
 function startGeneratie() {
-  const patch = PATCHES[spel.patchId];
-  const build = {};
-  for (const o of spel.layout) build[o.id] = (build[o.id] || 0) + 1;
+  const patch = patchHier();
+  const build = spel.multi ? buildVan(spel.multi.types[spel.multi.plan[0].t].layout) : buildVan(spel.layout);
+  const volBuild = huidigBuild();
   // zonder binding-agent geen kolonie meer
-  if (!build.bindingAgent) spel.colonySize = 1;
+  if (!build.bindingAgent || spel.multi) spel.colonySize = 1;
   // spelersoort in het populatiemodel synchroniseren met je huidige ontwerp
-  spel.species.player.build = build;
+  spel.species.player.build = volBuild;
   spel.species.player.membraan = spel.membraan;
   spel.species.player.naam = spel.soortnaam;
   spel.player = new Cell(build, spel.membraan, rand(-200, 200), rand(-200, 200), {
     isPlayer: true, kleur: '#45ffc7', patch, layout: spel.layout, colonySize: spel.colonySize,
-    tolerance: spel.tolerance,
+    tolerance: spel.tolerance, multi: spel.multi,
   });
   spel.world = new World(spel.patchId, patch, spel.species, spel.player, spel.difficulty);
   spel.cam.x = spel.player.x;
   spel.cam.y = spel.player.y;
   // efficiëntie-tracker van deze generatie resetten
   spel.eff = { tijd: 0, atpSom: 0, atpN: 0, opname: 0, engulfs: 0 };
+  spel.ijzerGeteld = 0;
   spel.status = 'zwemmen';
+  if (!spel.voortgang.bezocht.includes(spel.patchId)) spel.voortgang.bezocht.push(spel.patchId);
+  gids.zetGezien(spel.voortgang.tips);
+  gids.wis();
   document.getElementById('titel').classList.remove('open');
   document.getElementById('dood').classList.remove('open');
   document.getElementById('hud').classList.add('zichtbaar');
   zetPatchLabel(patch);
   zetAchtergrond(patch);
+  zetReisHud();
   startAmbience();
-  checkUnlocks(); // grootte / fotosynthese / generatie
+  checkLessen();
+  // wat je vanaf het begin al kunt bouwen hoeft niet met trompetten aangekondigd te worden
+  checkVoortgang(false, spel.generatie === 1);
 }
 
 function zetPatchLabel(patch) {
@@ -270,6 +356,10 @@ function zetPatchLabel(patch) {
   document.getElementById('patch-diepte').textContent = patch.diepte;
   document.getElementById('gen-label').textContent = `GEN ${spel.generatie}`;
   document.getElementById('soort-label').textContent = spel.soortnaam;
+  const status = planeetStatus(spel.planeet, patch);
+  const el = document.getElementById('wereld-label');
+  el.textContent = status;
+  el.style.display = status ? '' : 'none';
 }
 
 // ——— editorflow ———
@@ -277,13 +367,18 @@ function openEditor() {
   spel.status = 'editor';
   document.getElementById('achtergrond').style.filter = 'brightness(1)'; // nacht-filter weg in editor
   stopAmbience();
+  gids.wis();
   document.getElementById('hud').classList.remove('zichtbaar');
+  spel.unlockCtx = maakUnlockCtx();
   editor.open(spel, spel.rapport);
 }
 
-function onEditorBevestigd({ layout, membraan, patchId, tolerance }) {
-  spel.layout = layout;
+function onEditorBevestigd({ layout, membraan, patchId, tolerance, multi }) {
   spel.membraan = membraan;
+  spel.multi = multi || null;
+  spel.layout = multi ? multi.types[multi.plan[0].t].layout.map(o => ({ ...o })) : layout;
+  spel.nieuwePatch = patchId !== spel.patchId;
+  if (spel.nieuwePatch) migreerSpeler(spel.species, spel.patchId, patchId);
   spel.patchId = patchId;
   if (tolerance) spel.tolerance = tolerance;
   spel.generatie++;
@@ -312,19 +407,32 @@ function berekenEfficientie() {
 // ——— delen & dood ———
 function celDeelt() {
   sfx.deel();
+  const v = spel.voortgang;
+  const hadGewonnen = v.mijlpalen.includes('macro');
+  const build = huidigBuild();
+  telDeling(v, build);
+  const { nieuwOrg, nieuwReis } = checkVoortgang(true);
+
   snapshotPopulaties(spel.species); // trendbasis vóór groei + ecosysteem-tick
   const { eff, redenen } = berekenEfficientie();
-  const groei = applyPlayerGrowth(spel.species, spel.patchId, eff, redenen);
-  const build = { ...spel.species.player.build };
-  spel.rapport = stepGeneration(spel.species, { patchId: spel.patchId, build });
+  // eerst de planeet een generatie verder, dan rekent het ecosysteem met de nieuwe zee
+  const { regels, klap } = stapPlaneet(spel.planeet, spel.species, spel.difficulty, spel.generatie);
+  if (klap) klapOpPatch(spel.species, klap.pid, klap.factor);
+  const groei = applyPlayerGrowth(spel.species, spel.patchId, eff, redenen, spel.planeet);
+  spel.rapport = stepGeneration(spel.species, { patchId: spel.patchId, build }, spel.planeet);
 
   const naam = PATCHES[spel.patchId].naam;
   const sterren = '★'.repeat(Math.round(eff)) + '☆'.repeat(2 - Math.round(eff));
   spel.rapport.speler =
-    `${spel.soortnaam} divided in ${naam}. Efficiency ${sterren} — ${redenen.join(', ')}. ` +
+    `${spel.soortnaam} ${spel.multi ? 'reproduced' : 'divided'} in ${naam}. Efficiency ${sterren} — ${redenen.join(', ')}. ` +
     `Population ${groei.before} → ${groei.after}` +
-    (groei.begrensd ? ' (capped by the patch’s carrying capacity).' : '.');
+    (groei.begrensd ? ` (this design can hold about ${groei.cap} cells here — a better fit to this sea raises that).` : '.');
+  spel.rapport.wereld = regels;
+  spel.rapport.nieuwOrg = nieuwOrg;
+  spel.rapport.nieuwReis = nieuwReis;
   bewaar();
+
+  if (!hadGewonnen && v.mijlpalen.includes('macro')) { toonGewonnen(); return; }
   openEditor();
 }
 
@@ -335,17 +443,85 @@ function groeiKolonie() {
   sfx.deel();
   const p = spel.player;
   p.colonySize = spel.colonySize;
-  p.refreshStats(PATCHES[spel.patchId]);
-  p.reproProgress = 0;
+  p.refreshStats(patchHier());
+  p.reproProgress = CONSTANTS.COLONY_JOIN_HEADSTART;
   // de nieuwe cel komt met wat reserves mee
   p.comp.atp = Math.min(p.stats.storage, p.comp.atp + p.stats.storage * 0.15);
+  checkLessen();
+  checkVoortgang();
   bewaar();
 }
+
+// De grote stap: de kolonie wordt één lichaam. Voorgoed.
+function wordMeercellig() {
+  if (spel.multi || spel.colonySize < CONSTANTS.COLONY_SIZE_REQUIRED_FOR_MULTICELLULAR) return;
+  const cel = spel.layout.map(({ id, q, r }) => ({ id, q, r }));
+  spel.multi = {
+    types: [{ kleur: TYPE_KLEUREN[0], layout: cel }],
+    plan: [[0, 0], [1, 0], [0, 1], [-1, 1], [-1, 0]].map(([q, r]) => ({ t: 0, q, r })),
+  };
+  spel.colonySize = 1;
+  checkLessen();
+  toonMoment({
+    kop: '· A NEW KIND OF LIFE ·',
+    titel: 'You are multicellular',
+    tekst: 'Your five cells will never part again. From now on they are one body — and a body can do something no single cell can: give different cells different jobs.',
+    lijst: [
+      'Every life starts as one cell and grows the rest of the body, cell by cell.',
+      'In the editor you now design the body plan and the cell types.',
+      'A cell with a single job does it better. That is the whole secret of bodies like yours.',
+    ],
+    knop: 'Design my body',
+    na: () => celDeelt(),
+  });
+}
+
+function toonGewonnen() {
+  const v = spel.voortgang;
+  v.gewonnen = true;
+  bewaar();
+  const info = lichaamInfo(spel.multi);
+  toonMoment({
+    kop: `· GENERATION ${spel.generatie} ·`,
+    titel: 'Too big for the microscope',
+    tekst: `${spel.soortnaam} began as three hexes of cytoplasm in a tide pool. It is now a body of ${info.cellen} cells with ${info.typesInGebruik} kinds of cell, each doing its own work. From here on, life is visible to the naked eye.`,
+    lijst: REIS.map(m => `★ ${m.naam}`),
+    knop: 'Keep evolving',
+    na: () => openEditor(),
+    groot: true,
+  });
+}
+
+// ——— één overlay voor de grote momenten ———
+let momentNa = null;
+function toonMoment({ kop, titel, tekst, lijst, knop, na, groot }) {
+  spel.status = 'moment';
+  stopAmbience();
+  gids.wis();
+  document.getElementById('hud').classList.remove('zichtbaar');
+  document.getElementById('moment-kop').textContent = kop;
+  document.getElementById('moment-titel').textContent = titel;
+  document.getElementById('moment-tekst').textContent = tekst;
+  document.getElementById('moment-lijst').innerHTML = (lijst || []).map(l => `<li>${l}</li>`).join('');
+  document.getElementById('btn-moment').textContent = knop;
+  document.getElementById('moment').classList.toggle('groot', !!groot);
+  document.getElementById('moment').classList.add('open');
+  momentNa = na;
+  sfx.deel();
+}
+document.getElementById('btn-moment').addEventListener('click', () => {
+  sfx.klik();
+  document.getElementById('moment').classList.remove('open');
+  const na = momentNa; momentNa = null;
+  if (na) na();
+});
 
 function spelerDood() {
   spel.status = 'dood';
   sfx.dood();
   stopAmbience();
+  gids.wis();
+  spel.voortgang.doden++;
   const res = applyPlayerDeath(spel.species, spel.patchId);
   document.getElementById('hud').classList.remove('zichtbaar');
   const oorzaak = spel.player.doodsoorzaak === 'pilus' ? 'Punctured by a predator cell.'
@@ -356,7 +532,7 @@ function spelerDood() {
 
   document.getElementById('dood-pop').textContent = totalePop();
   const uitgestorven = res.allExtinct;
-  document.getElementById('dood-titel').textContent = uitgestorven ? 'EXTINCT' : 'YOUR CELL DIED';
+  document.getElementById('dood-titel').textContent = uitgestorven ? 'EXTINCT' : (spel.multi ? 'YOUR BODY DIED' : 'YOUR CELL DIED');
 
   // verhaal: −50 daarna gehalveerd, en waar je heen springt
   let verhaal = `${oorzaak} In ${stierfPatch} your population fell ${res.before} → ${res.after} (−50, then halved).`;
@@ -374,25 +550,9 @@ function spelerDood() {
   document.getElementById('btn-editor-na-dood').style.display = uitgestorven ? 'none' : '';
   document.getElementById('btn-helemaal-opnieuw').style.display = uitgestorven ? '' : 'none';
   document.getElementById('dood').classList.add('open');
-  if (!uitgestorven) bewaar();
+  if (!uitgestorven) { checkVoortgang(); bewaar(); }
   else localStorage.removeItem(SAVE_KEY);
 }
-
-// ——— hints (eerste generatie) ———
-const HINTS = [
-  (isTouchApparaat
-    ? 'Drag anywhere to swim — a joystick appears under your finger. Look for the yellow glucose clouds: that is your fuel.'
-    : 'Swim with WASD or the arrow keys. Look for the yellow glucose clouds — that is your fuel.'),
-  'Watch your ATP bar: if it hits zero, your cell takes damage.',
-  'Collect purple ammonia and blue phosphate to make your cell divide.',
-  (isTouchApparaat
-    ? 'Bigger than a nearby cell? Hold the Engulf button to swallow it — it slows you and costs ATP.'
-    : 'Bigger than a nearby cell? Hold SPACE to engulf it — it slows you and costs ATP, but it is free food.'),
-  (isTouchApparaat
-    ? 'With a toxin organelle you can tap Toxin to poison nearby cells — a tougher membrane resists it.'
-    : 'With a toxin organelle, press F to release a cytotoxin cloud — a tougher membrane resists it.'),
-  'Division bar full? Then you get to rebuild your cell in the editor!',
-];
 
 // ——— HUD ———
 function updateHUD() {
@@ -418,37 +578,64 @@ function updateHUD() {
   document.getElementById('atp-rij').classList.toggle('kritiek', p.comp.atp < cap * 0.15);
   document.getElementById('pop-label').textContent = `POP ${patchPop()}`;
   const kolLabel = document.getElementById('kolonie-label');
-  if (spel.colonySize > 1) {
+  if (spel.multi) {
+    kolLabel.style.display = '';
+    kolLabel.textContent = `⬡ ${p.grown}/${spel.multi.plan.length}`;
+  } else if (spel.colonySize > 1) {
     kolLabel.style.display = '';
     kolLabel.textContent = `⬡×${spel.colonySize}`;
   } else {
     kolLabel.style.display = 'none';
   }
+  // de balk heet anders zolang een lichaam nog groeit
+  const groeit = spel.multi && !p.lichaamVol();
+  document.getElementById('deling-label').textContent = groeit ? 'GROW' : spel.multi ? 'BREED' : 'DIVIDE';
 
-  const delingKlaar = p.reproProgress >= 1;
+  const delingKlaar = p.reproProgress >= 1 && p.lichaamVol();
   document.getElementById('deling-klaar').classList.toggle('zichtbaar', delingKlaar);
   // kolonie-optie alleen met binding-agent en onder de maximale grootte
-  const kanKolonie = !!p.build.bindingAgent && spel.colonySize < MAX_COLONY;
+  const kanKolonie = !spel.multi && !!p.build.bindingAgent && spel.colonySize < MAX_COLONY;
+  const kanMulti = !spel.multi && spel.colonySize >= CONSTANTS.COLONY_SIZE_REQUIRED_FOR_MULTICELLULAR;
   document.getElementById('btn-kolonie').style.display = (delingKlaar && kanKolonie) ? '' : 'none';
+  document.getElementById('btn-multi').style.display = (delingKlaar && kanMulti) ? '' : 'none';
+  document.getElementById('btn-deel').textContent = spel.multi ? '⬡ Reproduce & evolve' : '⬡ Divide & evolve';
 
-  // hints
-  if (spel.generatie === 1 && spel.hintIndex < HINTS.length) {
-    const el = document.getElementById('hint');
-    el.textContent = HINTS[spel.hintIndex];
-    el.classList.add('zichtbaar');
-  } else {
-    document.getElementById('hint').classList.remove('zichtbaar');
+  // opslokken kan pas als je geen stijve wand hebt
+  btnEngulf.style.display = p.stats.mem.fysiek > 1.05 ? 'none' : '';
+}
+
+// één keer per ~0,1 s: tellers bijwerken die de simulatie aanlevert
+function verwerkWereld(dt) {
+  const w = spel.world, p = spel.player, v = spel.voortgang;
+  // opgeslokte prooien → endosymbiose
+  while (w.spelerProoien.length) {
+    const prooi = w.spelerProoien.shift();
+    const gekregen = telEngulf(v, prooi.species, prooi.build, p.stats.heeftKern);
+    if (gekregen) {
+      const soort = spel.species[prooi.species]?.naam || 'cell';
+      toonToast(`🧬 Endosymbiosis! One ${soort} survived inside you`, `${ORGANELLES[gekregen].naam} unlocked`, 'unlock');
+      bewaar();
+    }
+  }
+  if (w.spelerIjzer > spel.ijzerGeteld) {
+    v.ijzer += w.spelerIjzer - spel.ijzerGeteld;
+    spel.ijzerGeteld = w.spelerIjzer;
+  }
+  if (p.netGegroeid) {
+    p.netGegroeid = false;
+    sfx.plaats();
+    checkVoortgang();
   }
 }
 
 // ——— dag/nacht-visuals: stralen en waterhelderheid volgen de klok ———
 function zetDagNacht() {
   const f = dayFactor();
-  const piek = PATCHES[spel.patchId].ambient.sunlight; // 0 voor diepe patches
+  const piek = spel.world.zonPiek; // 0 voor diepe patches
   // god-stralen branden alleen overdag en alleen waar licht kan komen
   document.getElementById('stralen').style.opacity = (piek * f).toFixed(3);
   // water donkerder 's nachts — alleen in patches die überhaupt licht krijgen
-  const helder = piek > 0.05 ? (0.5 + 0.5 * f).toFixed(3) : 1;
+  const helder = piek > 0.05 ? (0.62 + 0.38 * f).toFixed(3) : 1;
   document.getElementById('achtergrond').style.filter = `brightness(${helder})`;
   const fase = dagFase();
   const lbl = document.getElementById('dag-label');
@@ -459,8 +646,11 @@ function zetDagNacht() {
 function zetAchtergrond(patch) {
   const ach = document.getElementById('achtergrond');
   ach.style.filter = 'brightness(1)'; // nacht-verduistering resetten
-  ach.style.background =
-    `linear-gradient(180deg, ${patch.water[0]}, ${patch.water[1]})`;
+  // ijstijd: het water wordt bleker en blauwer
+  const water = patch.eventHier === 'ijstijd' ? ['#1c4a58', '#0c2c38']
+    : patch.eventHier === 'uitbarsting' ? ['#2a1410', '#0a0403']
+      : patch.water;
+  ach.style.background = `linear-gradient(180deg, ${water[0]}, ${water[1]})`;
   const stralen = document.getElementById('stralen');
   stralen.style.setProperty('--straal-k', hexAlpha(patch.licht, 0.07));
   stralen.style.opacity = patch.ambient.sunlight;
@@ -477,9 +667,12 @@ function maakTitelCellen() {
     { cytoplasm: 3, metabolosome: 2, flagellum: 2 }, { cytoplasm: 2, rusticyanin: 2 },
   ];
   for (let i = 0; i < 8; i++) {
+    // niet in het midden beginnen: daar staan de titel en de knoppen
+    const hoek = rand(0, Math.PI * 2);
+    const afstand = rand(0.32, 0.5);
     const c = new Cell(pick(builds), 'single',
-      rand(-innerWidth / 2, innerWidth / 2),
-      rand(-innerHeight / 2, innerHeight / 2),
+      Math.cos(hoek) * innerWidth * afstand,
+      Math.sin(hoek) * innerHeight * afstand,
       { kleur: pick(['#6bbfa8', '#8fd46a', '#cfe05a', '#e0935c', '#7fa8ff', '#45ffc7']) });
     c.vx = rand(-9, 9); c.vy = rand(-9, 9);
     titelCellen.push(c);
@@ -489,8 +682,9 @@ maakTitelCellen();
 
 // ——— hoofdlus ———
 let vorige = performance.now();
-let hintWissel = 0;
 let hudTimer = 0;
+let traagTimer = 0;
+let omgeving = { prooi: false, jager: false, groter: false, ijzer: false };
 
 function lus(nu) {
   requestAnimationFrame(lus);
@@ -504,6 +698,7 @@ function lus(nu) {
     ctx.clearRect(0, 0, w, h);
     ctx.save();
     ctx.translate(w / 2, h / 2);
+    ctx.globalAlpha = 0.55; // achter de titel, niet ervoor
     for (const c of titelCellen) {
       c.physics(dt, { x: Math.sin(t * 0.1 + c.seed * 9) * 4, y: Math.cos(t * 0.13 + c.seed * 5) * 3 });
       if (Math.abs(c.x) > w / 2 + 100) c.vx *= -1;
@@ -516,44 +711,70 @@ function lus(nu) {
 
   if (spel.status === 'zwemmen') {
     meetFrame(dt); // automatische kwaliteit bijregelen
+    const pl = spel.player;
     // actief opslokken: spatie (toetsenbord) of de vasthoud-knop (touch)
-    spel.player.engulfing = (spel.toetsen[' '] || engulfHeld) && !spel.player.dood;
+    pl.engulfing = (spel.toetsen[' '] || engulfHeld) && !pl.dood && pl.stats.mem.fysiek <= 1.05;
     // gif uitstoten: F of de toxine-knop (cooldown in world.releaseToxin)
-    if ((spel.toetsen['f'] || toxineHeld) && !spel.player.dood) spel.world.releaseToxin(spel.player);
+    if ((spel.toetsen['f'] || toxineHeld) && !pl.dood) spel.world.releaseToxin(pl);
     const richting = stuurRichting();
-    spel.player.steer(richting.x, richting.y, dt);
-    spel.world.update(dt);
+    // ?debug: window.__turbo = N laat de zee N keer zo snel lopen (voor geautomatiseerde tests)
+    const stappen = DEBUG ? Math.max(1, window.__turbo | 0) : 1;
+    for (let i = 0; i < stappen && !pl.dood; i++) {
+      pl.steer(richting.x, richting.y, dt);
+      spel.world.update(dt);
+    }
 
     // efficiëntie van deze generatie meten
-    const e = spel.eff, pl = spel.player;
-    e.tijd += dt;
+    const e = spel.eff;
+    e.tijd += dt * stappen;
     e.atpSom += clamp(pl.comp.atp / pl.stats.storage, 0, 1);
     e.atpN++;
     e.opname = spel.world.spelerOpname;
     e.engulfs = spel.world.spelerEngulfs;
 
-    // camera volgt soepel
-    spel.cam.x = lerp(spel.cam.x, spel.player.x, 1 - Math.pow(0.02, dt));
-    spel.cam.y = lerp(spel.cam.y, spel.player.y, 1 - Math.pow(0.02, dt));
+    // camera volgt soepel; een groot lichaam krijgt meer zee in beeld
+    spel.cam.x = lerp(spel.cam.x, pl.x, 1 - Math.pow(0.02, dt));
+    spel.cam.y = lerp(spel.cam.y, pl.y, 1 - Math.pow(0.02, dt));
+    const doelZoom = clamp(1.26 - pl.stats.radius / 190, 0.62, 1);
+    spel.zoom = lerp(spel.zoom, doelZoom, 1 - Math.pow(0.25, dt));
+    const z = spel.zoom;
 
+    ctx.setTransform(DPR * z, 0, 0, DPR * z, 0, 0);
+    ctx.clearRect(0, 0, w / z, h / z);
+    spel.world.draw(ctx, spel.cam, w / z, h / z);
+
+    // reukzin: met een chemoreceptor alles, anders alleen glucose als je honger hebt
+    const honger = pl.comp.atp < pl.stats.storage * 0.3 || pl.comp.glucose < pl.stats.storage * 0.15;
+    const stoffen = pl.stats.neuzen > 0
+      ? ['glucose', 'ammonia', 'phosphates', ...(pl.build.rusticyanin ? ['iron'] : [])]
+      : honger ? ['glucose'] : [];
+    if (stoffen.length && !pl.dood) spel.world.tekenReuk(ctx, spel.cam, w / z, h / z, stoffen);
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-    ctx.clearRect(0, 0, w, h);
-    spel.world.draw(ctx, spel.cam, w, h);
 
     // HUD op ~10 Hz in plaats van elke frame
     hudTimer += dt;
     if (hudTimer > 0.1) {
-      hudTimer = 0;
+      verwerkWereld(hudTimer);
       updateHUD();
       zetDagNacht();
-      if (spel.world.spelerEngulfs > 0 && !spel.unlocked.includes('endosymbiose')) checkUnlocks();
+      const b = pl.build;
+      const tipId = gids.update(hudTimer, {
+        gen: spel.generatie, p: pl, b, w: spel.world, om: omgeving,
+        nacht: spel.world.zonPiek > 0.05 && dayFactor() < 0.08, zonPiek: spel.world.zonPiek,
+        patch: spel.world.patch, patchId: spel.patchId, planeet: spel.planeet,
+        kanDelen: pl.reproProgress >= 1 && pl.lichaamVol(), colonySize: spel.colonySize, multi: !!spel.multi,
+        nieuwePatch: spel.nieuwePatch, tijd: e.tijd,
+      });
+      if (tipId) spel.voortgang.tips = gids.gezien;
+      hudTimer = 0;
     }
-
-    // hintrotatie
-    hintWissel += dt;
-    if (hintWissel > 9 && spel.hintIndex < HINTS.length) {
-      hintWissel = 0;
-      spel.hintIndex++;
+    // zwaardere controles op ~1 Hz
+    traagTimer += dt;
+    if (traagTimer > 1) {
+      traagTimer = 0;
+      omgeving = spel.world.omgeving();
+      checkVoortgang();
+      checkLessen();
     }
 
     // opname-flits aan de rand
@@ -563,14 +784,15 @@ function lus(nu) {
       ctx.strokeRect(0, 0, w, h);
     }
 
-    if (spel.player.reproProgress >= 1 && (spel.toetsen['e'] || spel.toetsen['enter'])) {
+    if (pl.reproProgress >= 1 && pl.lichaamVol() && (spel.toetsen['e'] || spel.toetsen['enter'])) {
+      spel.toetsen['e'] = spel.toetsen['enter'] = false;
       celDeelt();
     }
-    if (spel.player.dood) spelerDood();
+    if (pl.dood && spel.status === 'zwemmen') spelerDood();
     return;
   }
 
-  // editor/dood: bevroren laatste frame achter de panelen — geen tekenwerk
+  // editor/dood/moment: bevroren laatste frame achter de panelen — geen tekenwerk
 }
 requestAnimationFrame(lus);
 
@@ -611,7 +833,7 @@ document.getElementById('btn-editor-na-dood').addEventListener('click', () => {
   sfx.klik();
   document.getElementById('dood').classList.remove('open');
   spel.rapport = {
-    mutaties: [], verschuivingen: [],
+    mutaties: [], verschuivingen: [], wereld: [],
     speler: `${spel.soortnaam} lives on in ${PATCHES[spel.patchId].naam} (population ${patchPop()}). Adjust your design and try again!`,
   };
   openEditor();
@@ -643,24 +865,37 @@ hudPaneel.addEventListener('click', () => {
   sfx.klik();
 });
 
-document.getElementById('btn-deel').addEventListener('click', () => { if (spel.player?.reproProgress >= 1) celDeelt(); });
-document.getElementById('btn-kolonie').addEventListener('click', () => { if (spel.player?.reproProgress >= 1) groeiKolonie(); });
+const kanNuDelen = () => spel.status === 'zwemmen' && spel.player?.reproProgress >= 1 && spel.player.lichaamVol();
+document.getElementById('btn-deel').addEventListener('click', () => { if (kanNuDelen()) celDeelt(); });
+document.getElementById('btn-kolonie').addEventListener('click', () => { if (kanNuDelen()) groeiKolonie(); });
+document.getElementById('btn-multi').addEventListener('click', () => { if (kanNuDelen()) wordMeercellig(); });
 document.getElementById('help-sluit').addEventListener('click', () => document.getElementById('help').classList.remove('open'));
 
 zetAchtergrond(PATCHES[STARTER_PATCH]);
 
 // snelstart voor les of ontwikkeling: index.html#start of index.html#editor
-if (location.hash === '#start') {
+// #sandbox: alles vrijgespeeld (voor een les waarin je meteen wilt bouwen)
+// ?debug: spelstatus op window.__spel, voor geautomatiseerde tests
+const hash = location.hash;
+if (DEBUG) {
+  window.__spel = spel;
+  window.__oersoep = { celDeelt, wordMeercellig, groeiKolonie, checkVoortgang, startGeneratie, bewaar, editor, patchHier, ORGANELLES, CONSTANTS, isUnlocked };
+}
+if (hash === '#start') {
   nieuwSpel();
-} else if (location.hash === '#editor') {
+} else if (hash === '#sandbox') {
+  nieuwSpel(STARTER_DIFFICULTY, { sandbox: true });
+  spel.player.reproProgress = 1;
+  celDeelt();
+} else if (hash === '#editor') {
   nieuwSpel();
   spel.player.reproProgress = 1;
   celDeelt();
-} else if (location.hash === '#bouw' || location.hash === '#kaart' || location.hash === '#eco') {
+} else if (hash === '#bouw' || hash === '#kaart' || hash === '#eco') {
   nieuwSpel();
   openEditor();
-  if (location.hash === '#kaart') editor.toonTab('kaart');
-  if (location.hash === '#eco') editor.toonTab('ecosysteem');
+  if (hash === '#kaart') editor.toonTab('kaart');
+  if (hash === '#eco') editor.toonTab('ecosysteem');
 } else {
   document.getElementById('titel').classList.add('open');
 }
