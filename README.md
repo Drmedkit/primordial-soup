@@ -76,6 +76,19 @@ Plain ES modules in `js/`. Comments are in Dutch.
 
 Add `?debug` to the URL to get the game state on `window.__spel` and a fast-forward switch (`window.__turbo = 4`) for automated tests.
 
+## Tests
+
+Two scripts in `tools/` drive the game in a muted headless Chrome. They need Playwright (`npm i playwright`) and a local server:
+
+```bash
+node tools/serve.cjs                     # serves this folder on http://127.0.0.1:5480
+node tools/checks.cjs                    # rule checks
+node tools/playthrough.cjs scientist 4   # a bot plays the whole journey at 4× speed
+```
+
+- `checks.cjs` tests the rules a playthrough does not reliably hit: endosymbiosis, glucose and oxygen over 22 generations, the ice age, speciation after an extinction, migration, what happens at extinction per difficulty, the sandbox link, and that the editor's glucose prediction matches what the cell really burns.
+- `playthrough.cjs` plays honestly: only unlocked organelles, everything paid for in mutation points, steering with the keyboard. Only the clock runs faster. On Scientist it completes the journey in 8 generations and about 18 minutes of game time. On Survivor the same greedy strategy starves when it builds a nucleus too early — that difficulty needs a food supply first.
+
 ## Where the model simplifies
 
 The game is a teaching model, and it says so in its Codex. The main simplifications:
