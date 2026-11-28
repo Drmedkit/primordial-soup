@@ -28,6 +28,35 @@ export const CONSTANTS = {
   BASE_FORCE: 26,
   FORCE_SCALE: 8,                // converts Thrive force units to our water drag
   CLOUD_ABSORB_RATE: 0.65,
+  // ── meercellig (waarden naar Thrive's Constants.cs) ──
+  COLONY_SIZE_REQUIRED_FOR_MULTICELLULAR: 5,
+  COLONY_SIZE_REQUIRED_FOR_MACROSCOPIC: 15,
+  CELL_TYPES_REQUIRED_FOR_MACROSCOPIC: 3,
+  SPECIALIZATION_REQUIRED_FOR_MACROSCOPIC: 0.4,
+  CELL_ADJACENCY_SPECIALIZATION_BONUS: 0.05, // per buurcel van hetzelfde type
+  CELL_SPECIALIZATION_STRENGTH: 0.5,         // volledig gespecialiseerde cel: +50% opbrengst
+  CELL_SPECIALIZATION_FULL_AT: 4,            // zoveel werk-organellen = volle sterkte (Thrive: 10, onze cellen zijn kleiner)
+  BODY_CELL_MP: 6,                           // een cel aan het lichaamsplan toevoegen
+  BODY_CELL_REMOVE_MP: 3,
+  NEW_CELL_TYPE_MP: 10,
+  BODY_GROWTH_COST: 0.25,                    // een lichaamscel aangroeien kost dit deel van een volle deling
+  DIVISION_SECONDS: 45,                      // zo lang duurt een volle delingsbalk minstens (met volle voorraad)
+  BODY_CELL_SECONDS: 7,                      // en zo lang één lichaamscel aangroeien
+  REPRO_BASE: 6,                             // tot deze prijs (de startcel) betaal je de volle prijs; daarboven vlakt het af
+  REPRO_CURVE: 0.5,                          // grote cellen delen niet evenredig trager: prijs ~ wortel van de grootte
+  PASSIVE_DIVISION_SECONDS: 150,             // ook zonder iets te verzamelen groeit een levende cel in deze tijd naar deling
+                                             // (Thrive: MICROBE_REPRODUCTION_FREE_COMPOUNDS, "passive reproduction")
+  BODY_PASSIVE_SECONDS: 16,                  // idem voor één lichaamscel
+  BODY_PASSIVE_DIVISION_SECONDS: 100,        // een volgroeid lichaam plant zich wat vlotter voort dan een losse cel deelt
+  PREY_GLUCOSE_PER_HEX: 1.0,                 // een opgeslokte cel is een hele maaltijd
+  PREY_BUILDING_PER_HEX: 0.35,               // ammoniak en fosfaat per hex prooi
+  DEATH_POP_LOSS: 20,                        // PLAYER_DEATH_POPULATION_LOSS_CONSTANT
+  DEATH_POP_FACTOR: 1 / 1.5,                 // PLAYER_DEATH_POPULATION_LOSS_COEFFICIENT
+  RESCUE_POPULATION: 40,                     // wat er overblijft als je soort op het nippertje overleeft
+  GLUCOSE_CLOUD_SCALE: 1.6,                  // glucosewolken zijn rijker dan de bouwstofwolken
+  COLONY_JOIN_HEADSTART: 0.4,                // een aangegroeide koloniecel brengt reserves mee: de balk begint hier
+  MAX_BODY_CELLS: 19,
+  MAX_CELL_TYPES: 5,
 };
 
 export const COMPOUNDS = {
@@ -166,6 +195,12 @@ export const ORGANELLES = {
     glyph: 'toxin', kleur: '#7fe04a',
     uitleg: 'A potent toxin store: makes far more cytotoxin per second than a toxisome, but it is ATP-hungry. Hold to release a poison cloud.',
   },
+  chemoreceptor: {
+    naam: 'Chemoreceptor', mp: 45, comp: { ammonia: 1, phosphates: 1 },
+    hexes: [[0,0]], processes: {}, extern: true, neus: true,
+    glyph: 'chemoreceptor', kleur: '#ffb3e6',
+    uitleg: 'A sense of smell. Arrows around your cell point to the nearest glucose, ammonia and phosphate — no more swimming blind.',
+  },
   lysosome: {
     naam: 'Lysosome', mp: 45, comp: { ammonia: 1, phosphates: 1 },
     hexes: [[0,0]], processes: {}, vereistKern: true, lysosoom: true,
@@ -223,7 +258,7 @@ export const MEMBRANES = {
 export const PATCHES = {
   getijdenpoel: {
     naam: 'Tide Pool', diepte: '0 m', temp: 24, pressure: 1,
-    ambient: { sunlight: 1.0, oxygen: 0.9, carbondioxide: 0.5, hydrogensulfide: 0.03, nitrogen: 0.7 },
+    ambient: { sunlight: 1.0, oxygen: 0.9, carbondioxide: 0.5, hydrogensulfide: 0.002, nitrogen: 0.7 },
     clouds: { glucose: 1.0, ammonia: 0.5, phosphates: 0.5, iron: 0.12 },
     predatie: 0.3, buren: ['kustwater'],
     water: ['#0b3b40', '#062227'], licht: '#fff3c4', accent: '#45ffc7',
@@ -232,7 +267,7 @@ export const PATCHES = {
   },
   kustwater: {
     naam: 'Coastal Waters', diepte: '30 m', temp: 18, pressure: 4,
-    ambient: { sunlight: 0.85, oxygen: 0.8, carbondioxide: 0.6, hydrogensulfide: 0.02, nitrogen: 0.8 },
+    ambient: { sunlight: 0.85, oxygen: 0.8, carbondioxide: 0.6, hydrogensulfide: 0.002, nitrogen: 0.8 },
     clouds: { glucose: 0.75, ammonia: 0.6, phosphates: 0.6, iron: 0.1 },
     predatie: 0.5, buren: ['getijdenpoel', 'ijsplaat', 'schemerzone'],
     water: ['#073540', '#04181f'], licht: '#e8f4d4', accent: '#3ef0c5',
@@ -250,7 +285,7 @@ export const PATCHES = {
   },
   schemerzone: {
     naam: 'Twilight Zone', diepte: '200 m', temp: 12, pressure: 20,
-    ambient: { sunlight: 0.22, oxygen: 0.6, carbondioxide: 0.7, hydrogensulfide: 0.05, nitrogen: 0.8 },
+    ambient: { sunlight: 0.22, oxygen: 0.6, carbondioxide: 0.7, hydrogensulfide: 0.012, nitrogen: 0.8 },
     clouds: { glucose: 0.5, ammonia: 0.7, phosphates: 0.7, iron: 0.2 },
     predatie: 0.6, buren: ['kustwater', 'ijsplaat', 'diepzee'],
     water: ['#0a2535', '#030f17'], licht: '#9fb8d4', accent: '#7fa8ff',
@@ -259,7 +294,7 @@ export const PATCHES = {
   },
   diepzee: {
     naam: 'Abyssal Plain', diepte: '1,000 m', temp: 4, pressure: 100,
-    ambient: { sunlight: 0.0, oxygen: 0.4, carbondioxide: 0.8, hydrogensulfide: 0.1, nitrogen: 0.8 },
+    ambient: { sunlight: 0.0, oxygen: 0.4, carbondioxide: 0.8, hydrogensulfide: 0.04, nitrogen: 0.8 },
     clouds: { glucose: 0.3, ammonia: 0.8, phosphates: 0.85, iron: 0.4 },
     predatie: 0.7, buren: ['schemerzone', 'bron'],
     water: ['#071220', '#01060c'], licht: '#5a7a9a', accent: '#b48fff',
@@ -312,15 +347,18 @@ export const STARTER_PATCH = 'getijdenpoel';
 export const DIFFICULTY = {
   explorer: {
     naam: 'Explorer', tagline: 'Plenty of food, gentle upkeep. Relaxed exploring.',
-    cloudDensity: 10, cloudMin: 1.0, cloudMax: 1.8, upkeep: 1.0, absorb: 0.65, predators: 0.7,
+    cloudDensity: 10, cloudMin: 1.0, cloudMax: 1.8, upkeep: 0.8, absorb: 0.65, predators: 0.7, redding: true,
+    glucoseDecay: 0.95, glucoseFloor: 0.45, events: 0.6,
   },
   scientist: {
     naam: 'Scientist', tagline: 'A balanced sea. Your choices in the editor matter.',
-    cloudDensity: 7, cloudMin: 0.7, cloudMax: 1.3, upkeep: 1.35, absorb: 0.5, predators: 1.0,
+    cloudDensity: 7, cloudMin: 0.7, cloudMax: 1.3, upkeep: 1.0, absorb: 0.5, predators: 1.0, redding: true,
+    glucoseDecay: 0.91, glucoseFloor: 0.3, events: 1.0,
   },
   survivor: {
     naam: 'Survivor', tagline: 'Scarce resources, heavy upkeep, more predators.',
-    cloudDensity: 4, cloudMin: 0.5, cloudMax: 1.0, upkeep: 1.8, absorb: 0.4, predators: 1.4,
+    cloudDensity: 4, cloudMin: 0.5, cloudMax: 1.0, upkeep: 1.35, absorb: 0.4, predators: 1.4, redding: false,
+    glucoseDecay: 0.87, glucoseFloor: 0.2, events: 1.3,
   },
 };
 export const STARTER_DIFFICULTY = 'scientist';

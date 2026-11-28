@@ -1212,3 +1212,155 @@ h1, h2, h3 { font-family: var(--font-display); }
   #organel-palet { grid-template-columns: repeat(3, 1fr); }
   .les-grid { grid-template-columns: 1fr; }
 }
+
+/* ═══════════════ uitbreiding: reis, vrijspelen, planeet, meercellig ═══════════════ */
+
+/* de reis: wat is de volgende stap? */
+#reis-hud {
+  margin-top: 8px; max-width: 316px; padding: 9px 14px;
+  background: var(--paneel); border: 1px solid var(--paneel-rand); border-radius: 10px;
+  backdrop-filter: blur(10px); font-size: 11px; line-height: 1.5; color: var(--inkt-zacht);
+}
+#reis-hud b { color: var(--glucose); font-weight: 600; letter-spacing: 0.04em; font-size: 12px; }
+#reis-hud small { font-size: 10px; opacity: 0.7; margin-left: 4px; }
+#reis-hud span { display: block; margin-top: 2px; }
+body.perf-laag #reis-hud { backdrop-filter: none; }
+
+.wereld-label { margin-top: 2px; color: var(--warm); letter-spacing: 0.04em; }
+
+#btn-multi { border-color: rgba(255, 143, 122, 0.6); color: #ffb3a3; background: rgba(255, 143, 122, 0.1); }
+#btn-multi:hover { background: rgba(255, 143, 122, 0.2); box-shadow: 0 0 26px rgba(255, 143, 122, 0.25); }
+
+/* toasts in drie smaken */
+#lesson-toast { z-index: 80; max-width: 86vw; bottom: auto; top: calc(18px + env(safe-area-inset-top)); transform: translateX(-50%) translateY(-24px); }
+#lesson-toast.zichtbaar { transform: translateX(-50%) translateY(0); }
+#lesson-toast.unlock { border-color: rgba(255, 217, 112, 0.5); box-shadow: 0 0 34px rgba(255, 217, 112, 0.22); }
+#lesson-toast.unlock strong { color: var(--glucose); }
+#lesson-toast.reis { border-color: rgba(255, 143, 122, 0.55); box-shadow: 0 0 34px rgba(255, 143, 122, 0.25); }
+#lesson-toast.reis strong { color: #ffb3a3; }
+
+/* grote momenten */
+.moment-paneel { max-width: 560px; padding: 38px 42px; text-align: center; max-height: 90vh; overflow-y: auto; }
+.moment-kop { font-size: 11px; letter-spacing: 0.3em; color: var(--inkt-zacht); margin-bottom: 14px; }
+.moment-paneel h2 { font-family: var(--font-display); font-size: 38px; font-weight: 800; line-height: 1.05; color: var(--bio); margin-bottom: 18px; letter-spacing: -0.01em; }
+.moment-tekst { font-size: 14px; line-height: 1.75; color: var(--inkt); margin-bottom: 18px; }
+#moment-lijst { list-style: none; text-align: left; margin: 0 auto 26px; max-width: 440px; }
+#moment-lijst li { font-size: 12.5px; line-height: 1.6; color: var(--inkt-zacht); padding: 7px 0 7px 16px; border-left: 2px solid var(--bio-dim); margin-bottom: 6px; }
+#moment.groot .moment-paneel h2 { font-size: 46px; color: var(--glucose); }
+#moment.groot #moment-lijst { columns: 2; column-gap: 22px; }
+#moment.groot #moment-lijst li { break-inside: avoid; border-left-color: rgba(255, 217, 112, 0.5); color: var(--glucose); }
+
+/* editor: uitleg-regel */
+#editor-tip { display: none; align-items: center; gap: 16px; padding: 10px 26px; border-bottom: 1px solid var(--paneel-rand); background: rgba(255, 217, 112, 0.06); font-size: 12.5px; line-height: 1.55; color: var(--inkt); }
+#editor-tip.zichtbaar { display: flex; }
+#editor-tip span { flex: 1; }
+#editor-tip .knop { flex: none; }
+
+/* editor: tab alleen voor lichamen */
+.multi-tab { display: none; }
+.editor-raam.meercellig .multi-tab { display: inline-block; }
+
+/* palet: vergrendelde organellen */
+.palet-kop { grid-column: 1 / -1; font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--inkt-zacht); margin: 10px 0 2px; }
+.organel-kaart.slot { opacity: 0.5; border-style: dashed; }
+.organel-kaart.slot canvas { filter: grayscale(0.8); opacity: 0.6; }
+.organel-kaart.slot:hover { opacity: 0.85; }
+.ok-slot { color: var(--inkt-zacht); }
+.organel-kaart.nieuw { border-color: rgba(255, 217, 112, 0.7); box-shadow: 0 0 14px rgba(255, 217, 112, 0.18); }
+.ok-nieuw { position: absolute; top: 3px; right: 5px; font-size: 8px; letter-spacing: 0.08em; color: var(--glucose); }
+.oi-slot { margin-top: 8px; padding: 10px 12px; border: 1px dashed rgba(255, 217, 112, 0.4); border-radius: 8px; font-size: 12px; line-height: 1.6; color: var(--inkt); background: rgba(255, 217, 112, 0.05); }
+.oi-slot b { color: var(--glucose); }
+.oi-slot em { display: block; margin-top: 4px; font-style: normal; color: var(--inkt-zacht); font-size: 11px; }
+
+/* rapport: reis + planeet */
+.rapport-twee { display: grid; grid-template-columns: 1.3fr 1fr; gap: 22px; align-items: start; }
+.reis-lijst { list-style: none; }
+.reis-lijst li { position: relative; padding: 6px 0 6px 28px; font-size: 12.5px; line-height: 1.5; color: var(--inkt-zacht); }
+.reis-lijst li::before { content: "\25CB"; position: absolute; left: 4px; top: 6px; color: var(--inkt-zacht); }
+.reis-lijst li.klaar { color: var(--inkt); }
+.reis-lijst li.klaar::before { content: "\2605"; color: var(--glucose); }
+.reis-lijst li.nu { color: var(--inkt); }
+.reis-lijst li.nu::before { content: "\25B8"; color: var(--bio); }
+.reis-lijst li b { display: block; font-weight: 600; }
+.reis-lijst li.nu b { color: var(--bio); }
+.reis-lijst li span { font-size: 11.5px; }
+.rapport-blok.nieuw { border-color: rgba(255, 217, 112, 0.45); background: rgba(255, 217, 112, 0.04); }
+.rapport-blok.nieuw h4 { color: var(--glucose); }
+.meter-rij { display: grid; grid-template-columns: 110px 1fr 44px; gap: 10px; align-items: center; margin: 7px 0; font-size: 11.5px; color: var(--inkt-zacht); }
+.meter-rij .omg-balk { height: 6px; border-radius: 4px; background: rgba(216, 242, 232, 0.1); overflow: hidden; display: block; }
+.meter-rij .omg-balk i { display: block; height: 100%; border-radius: 4px; }
+.meter-rij b { text-align: right; color: var(--inkt); font-weight: 500; }
+.event-chip { display: inline-block; margin: 2px 0 8px; padding: 4px 10px; border-radius: 6px; border: 1px solid rgba(255, 193, 77, 0.45); color: var(--warm); font-size: 11.5px; background: rgba(255, 193, 77, 0.07); }
+
+/* lichaamsplan */
+#plan-types { display: flex; flex-direction: column; gap: 8px; }
+.type-kaart { display: grid; grid-template-columns: 16px 1fr auto; gap: 4px 10px; align-items: center; width: 100%; text-align: left; padding: 10px 12px; border-radius: 9px; border: 1px solid var(--paneel-rand); background: rgba(216, 242, 232, 0.025); color: var(--inkt); transition: all 0.18s; }
+.type-kaart:hover { border-color: var(--bio-dim); }
+.type-kaart.geselecteerd { border-color: var(--bio); background: rgba(69, 255, 199, 0.1); }
+.type-kaart i { width: 14px; height: 14px; border-radius: 50%; display: block; }
+.type-kaart strong { font-size: 12.5px; }
+.type-kaart .tk-meta { grid-column: 2 / -1; font-size: 10.5px; color: var(--inkt-zacht); line-height: 1.5; }
+.type-kaart .tk-n { font-size: 11px; color: var(--warm); }
+.tk-knoppen { display: flex; gap: 6px; margin: -2px 0 6px; }
+.tk-knoppen .knop { flex: 1; font-size: 10.5px; padding: 7px 8px; }
+.plan-nieuw { width: 100%; margin-top: 4px; }
+#plan-info { border-top: 1px solid var(--paneel-rand); padding: 12px 22px; min-height: 74px; font-size: 12px; line-height: 1.6; color: var(--inkt-zacht); }
+#plan-info b { color: var(--inkt); }
+.eis { display: grid; grid-template-columns: 18px 1fr auto; gap: 8px; align-items: baseline; font-size: 12px; margin: 5px 0; color: var(--inkt-zacht); }
+.eis.ok { color: var(--inkt); }
+.eis i { font-style: normal; color: var(--inkt-zacht); }
+.eis.ok i { color: var(--bio); }
+.eis b { font-weight: 500; color: var(--inkt); }
+
+/* celtypes kiezen boven het rooster */
+#type-rij { display: none; gap: 8px; padding: 12px 18px; border-bottom: 1px solid var(--paneel-rand); flex-wrap: wrap; align-items: center; }
+.editor-raam.meercellig #type-rij { display: flex; }
+.type-chip { display: flex; align-items: center; gap: 8px; padding: 7px 12px; border-radius: 20px; border: 1px solid var(--paneel-rand); background: none; color: var(--inkt-zacht); font-family: var(--font-mono); font-size: 11.5px; transition: all 0.18s; }
+.type-chip i { width: 10px; height: 10px; border-radius: 50%; display: block; }
+.type-chip.geselecteerd { color: var(--inkt); border-color: var(--bio); background: rgba(69, 255, 199, 0.1); }
+.type-chip em { font-style: normal; color: var(--warm); font-size: 10.5px; }
+.type-rij-tekst { font-size: 11px; color: var(--inkt-zacht); margin-left: auto; }
+
+@media (max-width: 760px) {
+  .rapport-twee { grid-template-columns: 1fr; }
+  #moment.groot #moment-lijst { columns: 1; }
+  .moment-paneel { padding: 26px 22px; }
+  .moment-paneel h2 { font-size: 28px; }
+}
+@media (max-width: 560px) {
+  #reis-hud { max-width: 62vw; font-size: 10.5px; padding: 7px 10px; }
+  #reis-hud span { display: none; }
+  #editor-tip { padding: 8px 14px; font-size: 11.5px; }
+}
+
+/* glucose bijna op: de balk waarschuwt, vóórdat de ATP wegvalt */
+#glucose-rij.laag label, #glucose-rij.laag .balk-getal { color: var(--warm); }
+#glucose-rij.laag .balk i { animation: knipper 0.9s infinite alternate; }
+.hud-paneel.compact #glucose-rij { display: grid !important; }
+
+/* de melding staat in de editor onderaan: bovenaan zitten daar de tabbladen */
+body:has(#editor.open) #lesson-toast { top: auto; bottom: 92px; transform: translateX(-50%) translateY(24px); }
+body:has(#editor.open) #lesson-toast.zichtbaar { transform: translateX(-50%) translateY(0); }
+
+/* tablet en telefoon: de voorspelling hoort bij het bouwen, dus die blijft zichtbaar (onder het rooster) */
+@media (max-width: 980px) {
+  .editor-grid { grid-template-columns: 230px 1fr; grid-template-rows: minmax(0, 1fr) auto; }
+  .stats-kolom { display: block; grid-column: 1 / -1; border-left: none; border-top: 1px solid var(--paneel-rand); max-height: 27vh; padding: 10px 18px 12px; }
+  .stats-kolom h3 { display: none; }
+  #stats-lijst, #plan-stats { columns: 3; column-gap: 28px; }
+  .stat-kop { break-after: avoid; margin-top: 0; }
+  .stat-rij, .eis { break-inside: avoid; }
+  .stats-kolom .advies { margin-top: 8px; }
+}
+@media (max-width: 560px) {
+  .editor-grid { overflow-y: auto; }
+  .stats-kolom { order: 3; max-height: none; }
+  #stats-lijst, #plan-stats { columns: 2; column-gap: 18px; }
+  .rooster-kolom { flex: none; }
+}
+@media (max-width: 560px) {
+  /* één scrollende kolom: rooster, palet, voorspelling — niets krimpt, niets overlapt */
+  .editor-grid > * { flex: none; }
+  .rooster-kolom { height: 50vh; min-height: 0; }
+  .palet-kolom { max-height: none; overflow: visible; }
+}

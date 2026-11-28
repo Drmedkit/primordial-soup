@@ -2,41 +2,110 @@
 
 A browser evolution game for the classroom, inspired by (and balanced with the real data of) **Thrive** by Revolutionary Games Studio.
 
-You control a single cell in the early ocean: collect glucose for energy (ATP), keep your energy balance in check, and gather ammonia and phosphate to divide — rebuilding your cell in the editor with every division. Rival species evolve alongside you through a simplified auto-evo population model.
+You start as three hexes of cytoplasm in a tide pool. Collect glucose for energy (ATP), gather ammonia and phosphate to divide, and rebuild your cell in the editor after every division. Organelles are earned by how you live, the sea changes as the generations pass, and the journey leads from a single cell to a body of many cells that share the work.
 
-## Play
+**Play:** https://evolve.tobiasbuilds.com
+
+## The journey
+
+The game has a goal, shown under your bars while you swim:
+
+1. **Divide** for the first time.
+2. **Make your own food** — sunlight, sulfide or iron instead of free glucose.
+3. **Grow a nucleus** and become a eukaryote.
+4. **Take a partner** — a mitochondrion, chloroplast or chemoplast, evolved or captured by endosymbiosis.
+5. **Stay together** — a colony of five cells.
+6. **Become multicellular** — one body, for good.
+7. **Divide the work** — three cell types, each with its own job.
+8. **Outgrow the microscope** — a body of fifteen cells that reproduces.
+
+After that the game goes on for as long as you like.
+
+## What makes it tick
+
+- **Energy balance.** Every hex costs ATP every second (osmoregulation); swimming costs extra. The editor predicts the balance for the patch you are in — hypothesis up front, result in the sea.
+- **Earning organelles.** Locked organelles say what to do to unlock them: soak up iron to learn to eat it, make 20 ATP/s before you can afford a nucleus, live two generations with two chromatophores before one becomes a chloroplast. With a nucleus, engulfing the same kind of cell three times captures one as an organelle.
+- **A sea that changes.** Free glucose slowly runs out, so grazing stops working. Oxygen builds up from photosynthesis, so respiration keeps getting stronger. Now and then there is an ice age, a meteorite or a volcanic eruption.
+- **Real selection.** Rival species try mutations every generation and keep only what fits their sea better. Your own population depends on how well your design fits the patch.
+- **Bodies.** A multicellular species has cell types and a body plan. A cell with one job works up to 50% harder, and cells next to their own kind gain a little more. Every life still starts as a single cell that has to survive alone.
+- **A Codex** with every organelle, membrane, compound, patch and mechanic, plus seven interactive lessons (entropy, natural selection, size and energy, endosymbiosis, photosynthesis, division of labour, the oxygen revolution) that unlock as you play.
+
+## Run it
 
 Static site, no build step, no dependencies. Any web server works:
 
 ```bash
-cd ~/oersoep
 python3 -m http.server 8765
 # → http://localhost:8765
 ```
 
-Or in Docker (for the Pi):
+Or in Docker:
 
 ```bash
-docker run -d --name oersoep -p 8888:80 -v ~/oersoep:/usr/share/nginx/html:ro nginx:alpine
+docker run -d --name oersoep -p 8888:80 -v "$PWD":/usr/share/nginx/html:ro nginx:alpine
 ```
 
-**Controls:** WASD/arrows = swim · E/Enter = divide (when the bar is full) · M = sound · H = help
+**Controls:** WASD/arrows = swim · E/Enter = divide (when the bar is full) · hold Space = engulf · F = release toxin · M = sound · H = help. On touch screens a joystick appears under your finger.
 
-**Quick-start links for class:** `index.html#start` (straight into the water, no menu) · `index.html#editor` (straight into the editor).
+**Links for class**
 
-Progress is saved per browser in localStorage ("Continue evolving" on the title screen).
+| Link | What it does |
+|---|---|
+| `index.html#start` | Straight into the water, no menu |
+| `index.html#editor` | Straight into the editor |
+| `index.html#sandbox` | Editor with every organelle unlocked |
 
-## Pedagogical core
+Progress is saved per browser in localStorage ("Continue evolving" on the title screen). Saves from before the expansion still load: the sea starts fresh and you keep what you had built.
 
-- **Energy balance**: every organelle costs 1 ATP/s upkeep per hex (osmoregulation); swimming costs extra. The editor predicts the balance per patch — hypothesis up front, result in the game.
-- **Trade-offs**: membranes (speed vs. armour), flagella (speed vs. 6 ATP/s), a big cell (more production vs. more upkeep and a more expensive division).
-- **Niches**: six patches each with their own energy sources — photosynthesis at the surface, sulfide and iron metabolism at the volcanic vent.
-- **Selection**: the generation report shows which species grow, shrink, migrate and mutate.
+## Code map
 
-## Origin & license
+Plain ES modules in `js/`. Comments are in Dutch.
 
-The game rules and balance values — organelle costs in mutation points, all metabolic processes (e.g. respiration: 1 O₂ + 0.1 glucose → 70 ATP), membrane statistics and core constants — are taken directly from the Thrive source code:
-`simulation_parameters/microbe_stage/*.json` and `Constants.cs` of
-[github.com/Revolutionary-Games/Thrive](https://github.com/Revolutionary-Games/Thrive) (GPL-3.0).
+| File | Role |
+|---|---|
+| `data.js` | All numbers: organelles, processes, membranes, patches, difficulty |
+| `cell.js` | Cell and body model: stats, metabolism, growth, drawing |
+| `world.js` | The sea around the player: clouds, rival cells, engulfing, toxins |
+| `planeet.js` | The planet: glucose decline, oxygen rise, events |
+| `autoevo.js` | Population model and rival mutations |
+| `voortgang.js` | Unlock conditions, endosymbiosis, the journey |
+| `gids.js` | Tutorial tips that react to what happens |
+| `editor.js` | Cell editor, cell types, body plan, patch map, report |
+| `wiki.js` | Codex and lessons |
+| `main.js` | Main loop, input, HUD, save |
 
-This adaptation is an independent, simplified 2D game and is shared under the same terms (GPL-3.0). All graphics are procedural (canvas), all audio is synthetic (WebAudio) — no assets were taken from Thrive.
+Add `?debug` to the URL to get the game state on `window.__spel` and a fast-forward switch (`window.__turbo = 4`) for automated tests.
+
+## Tests
+
+Two scripts in `tools/` drive the game in a muted headless Chrome. They need Playwright (`npm i playwright`) and a local server:
+
+```bash
+node tools/serve.cjs                     # serves this folder on http://127.0.0.1:5480
+node tools/checks.cjs                    # rule checks
+node tools/playthrough.cjs scientist 4   # a bot plays the whole journey at 4× speed
+```
+
+- `checks.cjs` tests the rules a playthrough does not reliably hit: endosymbiosis, glucose and oxygen over 22 generations, the ice age, speciation after an extinction, migration, what happens at extinction per difficulty, the sandbox link, and that the editor's glucose prediction matches what the cell really burns.
+- `playthrough.cjs` plays honestly: only unlocked organelles, everything paid for in mutation points, steering with the keyboard. Only the clock runs faster. On Scientist it completes the journey in 8 generations and about 20 minutes of game time. On Survivor the same greedy strategy starves when it builds a nucleus too early — that difficulty needs a food supply first.
+
+## Where the model simplifies
+
+The game is a teaching model, and it says so in its Codex. The main simplifications:
+
+- Upkeep per hex is a stand-in for the surface-to-volume limit of real cells.
+- Mutations look chosen because you make them in an editor; in reality mutation is undirected and selection does the choosing.
+- Hydrogen sulfide is a background level per patch, not a cloud as in Thrive.
+- Division cost grows more slowly than cell size, so a generation of a large cell stays playable.
+- A body is drawn and simulated as one organism with summed stats, not as separately simulated cells.
+- Geometry is 2D hexes; real cells and bodies are 3D.
+
+## Origin & licence
+
+The game rules and balance values — organelle costs in mutation points, the metabolic processes (for example respiration: 1 O₂ + 0.1 glucose → 70 ATP), membrane statistics, core constants and the thresholds for multicellular life — are taken from the Thrive source code:
+`simulation_parameters/microbe_stage/*.json` and `simulation_parameters/Constants.cs` of
+[github.com/Revolutionary-Games/Thrive](https://github.com/Revolutionary-Games/Thrive) (GPL-3.0). Several ideas follow Thrive's design too: organelle unlock conditions, glucose decline, endosymbiosis, tutorials tied to game moments, cell specialisation and the body plan editor.
+
+Primordial Soup is an independent, simplified 2D game. No code and no assets were taken from Thrive: all graphics are procedural (canvas) and all audio is synthetic (WebAudio).
+
+This program is free software: you can redistribute it and/or modify it under the terms of the **GNU General Public License, version 3**, as published by the Free Software Foundation. It is distributed in the hope that it will be useful, but without any warranty. See [LICENSE](LICENSE) for the full text.

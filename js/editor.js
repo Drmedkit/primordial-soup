@@ -1,12 +1,42 @@
-// OERSOEP — de cel-editor: hexrooster, organellenpalet, membranen, patchkaart, rapport
+// OERSOEP — de editor: cel bouwen, lichaamsplan, celtypes, patchkaart, rapport
 
 import { ORGANELLES, MEMBRANES, PATCHES, CONSTANTS, COMPOUNDS, PROCESSES, TOLERANCE } from './data.js';
-import { buildStats, tolerancePenalty } from './cell.js';
+import { buildStats, bodyStats, tolerancePenalty, buildVan, specialisatie, lichaamBonussen, lichaamInfo, delingsKosten } from './cell.js';
 import { patchPopulaties, ecosysteemData } from './autoevo.js';
+import { patchNu, EVENTS } from './planeet.js';
+import { isUnlocked, slotTekst, REIS } from './voortgang.js';
+import { editorTip } from './gids.js';
 import { hexToPixel, pixelToHex, hexCorners, hexAlpha, formatNum, clamp, TAU, DPR } from './util.js';
 import { sfx } from './audio.js';
 
-const GRID_R = 4; // hexrooster met straal 4
+const GRID_R = 4; // hexrooster van één cel, straal 4
+const PLAN_R = 3; // hexrooster van het lichaam: elke hex is één cel
+const TYPE_KLEUREN = ['#45ffc7', '#ffd970', '#ff8f7a', '#9fd46a', '#8fa8ff'];
+const BUREN = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, -1], [-1, 1]];
+
+// Een celtype krijgt zijn naam van wat het vooral doet.
+const ROLLEN = [
+  [['pilus', 'toxisome', 'toxinVacuole'], 'Stinger cell', 'pilus'],
+  [['flagellum', 'cilia'], 'Swimmer cell', 'flagellum'],
+  [['chloroplast', 'chromatophore'], 'Green cell', 'chloroplast'],
+  [['mitochondrion', 'metabolosome'], 'Power cell', 'mitochondrion'],
+  [['chemoplast', 'chemoSynthesizingProteins'], 'Sulfur cell', 'chemoplast'],
+  [['rusticyanin'], 'Iron cell', 'rusticyanin'],
+  [['vacuole'], 'Storage cell', 'vacuole'],
+  [['lysosome'], 'Gut cell', 'lysosome'],
+  [['nitrogenase'], 'Nitrogen cell', 'nitrogenase'],
+  [['chemoreceptor'], 'Sense cell', 'chemoreceptor'],
+];
+export function typeRol(build) {
+  let beste = null, meeste = 0;
+  for (const [ids, naam, glyph] of ROLLEN) {
+    const n = ids.reduce((s, id) => s + (build[id] || 0), 0);
+    if (n > meeste) { meeste = n; beste = { naam, glyph }; }
+  }
+  if (!beste) return { naam: 'Plain cell', glyph: 'cytoplasm' };
+  if (specialisatie(build) < 0.3) return { naam: 'All-round cell', glyph: beste.glyph };
+  return beste;
+}
 
 export class Editor {
   constructor(onConfirm) {
@@ -15,16 +45,28 @@ export class Editor {
     this.ctx = this.canvas.getContext('2d');
     this.mapCanvas = document.getElementById('map-canvas');
     this.mapCtx = this.mapCanvas.getContext('2d');
+    this.planCanvas = document.getElementById('plan-canvas');
+    this.planCtx = this.planCanvas.getContext('2d');
     this.geselecteerd = null;
     this.hover = null;
+    this.planHover = null;
     this.actief = false;
     this.verwijderModus = false;
-    this.t = 0;
+    this.planVerwijder = false;
+    this.multi = null;
+    this._layout = [];
+    this.typeIdx = 0;
+    this.planType = 0;
+    this.tipId = null;
 
     this.canvas.addEventListener('mousemove', e => this.onMove(e));
-    this.canvas.addEventListener('mouseleave', () => { this.hover = null; });
+    this.canvas.addEventListener('mouseleave', () => { this.hover = null; this.tekenRooster(); });
     this.canvas.addEventListener('click', e => this.onClick(e, false));
     this.canvas.addEventListener('contextmenu', e => { e.preventDefault(); this.onClick(e, true); });
+    this.planCanvas.addEventListener('mousemove', e => { this.planHover = this.planNaarHex(e); this.tekenPlan(); this.toonPlanInfo(); });
+    this.planCanvas.addEventListener('mouseleave', () => { this.planHover = null; this.tekenPlan(); this.toonPlanInfo(); });
+    this.planCanvas.addEventListener('click', e => this.onPlanClick(e, false));
+    this.planCanvas.addEventListener('contextmenu', e => { e.preventDefault(); this.onPlanClick(e, true); });
     this.mapCanvas.addEventListener('click', e => this.onMapClick(e));
     this.mapCanvas.addEventListener('mousemove', e => this.onMapMove(e));
     // klimaat-aanpassen via gedelegeerde klik (patch-info wordt steeds opnieuw opgebouwd)
@@ -33,6 +75,7 @@ export class Editor {
     });
 
     document.querySelectorAll('.editor-tab').forEach(tab => {
+      if (!tab.dataset.tab) return;
       tab.addEventListener('click', () => {
         sfx.klik();
         this.toonTab(tab.dataset.tab);
@@ -44,12 +87,30 @@ export class Editor {
       sfx.klik();
       this.updateVerwijderKnop();
     });
+    document.getElementById('btn-plan-verwijder').addEventListener('click', () => {
+      this.planVerwijder = !this.planVerwijder;
+      sfx.klik();
+      this.updateVerwijderKnop();
+    });
+    document.getElementById('editor-tip-ok').addEventListener('click', () => {
+      sfx.klik();
+      if (this.tipId && !this.spel.voortgang.tips.includes(this.tipId)) this.spel.voortgang.tips.push(this.tipId);
+      this.tipId = null;
+      this.toonTip();
+    });
   }
+
+  // De lay-out waar het organellenrooster nu aan werkt: de ene cel, of het gekozen celtype.
+  get layout() { return this.multi ? this.multi.types[this.typeIdx].layout : this._layout; }
+  set layout(v) { if (this.multi) this.multi.types[this.typeIdx].layout = v; else this._layout = v; }
 
   updateVerwijderKnop() {
     const btn = document.getElementById('btn-verwijder-modus');
     btn.classList.toggle('actief', this.verwijderModus);
     this.canvas.parentElement.classList.toggle('verwijder-modus', this.verwijderModus);
+    const btn2 = document.getElementById('btn-plan-verwijder');
+    btn2.classList.toggle('actief', this.planVerwijder);
+    this.planCanvas.parentElement.classList.toggle('verwijder-modus', this.planVerwijder);
   }
 
   // Editor openen met huidige staat van het spel
@@ -57,23 +118,37 @@ export class Editor {
     this.actief = true;
     this.spel = spel;
     this.mp = CONSTANTS.MUTATION_POINTS;
-    // layout: levende kopie van de huidige cellay-out [{id,q,r}]
-    this.layout = spel.layout.map(o => ({ ...o }));
+    // levende kopieën: pas bij bevestigen gaat het terug naar het spel
+    this._layout = spel.layout.map(o => ({ ...o }));
+    this.multi = spel.multi ? {
+      types: spel.multi.types.map(t => ({ kleur: t.kleur, layout: t.layout.map(o => ({ ...o })) })),
+      plan: spel.multi.plan.map(c => ({ ...c })),
+    } : null;
+    this.typeIdx = 0;
+    this.planType = 0;
     this.membraan = spel.membraan;
     this.startMembraan = spel.membraan;
     this.patchKeuze = spel.patchId;
     this.rapport = rapport;
     this.tolerance = { ...spel.tolerance }; // werkkopie; aanpassen kost MP
     this.verwijderModus = false;
+    this.planVerwijder = false;
+    this.geselecteerd = null;
+    this.infoId = null;
+    this.planMelding = null; // een melding van de vorige generatie hoort hier niet meer
+    this.nieuwOrg = (rapport && rapport.nieuwOrg) || [];
     this.updateVerwijderKnop();
 
     document.getElementById('editor').classList.add('open');
+    document.querySelector('.editor-raam').classList.toggle('meercellig', !!this.multi);
+    document.getElementById('tab-cel').textContent = this.multi ? 'Cell Types' : 'Build Cell';
     document.getElementById('gen-nummer').textContent = spel.generatie;
-    this.bouwPalet();
     this.bouwMembranen();
     this.vulRapport();
-    this.toonTab(rapport ? 'rapport' : 'cel');
+    this.toonTab(rapport ? 'rapport' : this.multi ? 'lichaam' : 'cel');
     this.updateAlles();
+    this.tipId = null;
+    this.toonTip();
   }
 
   sluit() {
@@ -87,7 +162,30 @@ export class Editor {
     this.tab = naam;
     if (naam === 'kaart') this.tekenKaart();
     if (naam === 'cel') this.resizeCanvas();
+    if (naam === 'lichaam') { this.resizeCanvas(); this.bouwPlanTypes(); this.updatePlanStats(); this.toonPlanInfo(); }
     if (naam === 'ecosysteem') this.vulEcosysteem();
+  }
+
+  patch() { return patchNu(this.patchKeuze, this.spel.planeet); }
+
+  // ——— uitleg-regel bovenin: één tip tegelijk, weg na "Got it" ———
+  toonTip() {
+    const el = document.getElementById('editor-tip');
+    if (!this.spel) return;
+    const v = this.spel.voortgang;
+    if (!this.tipId) {
+      const st = this.multi
+        ? bodyStats(this.multi, this.membraan, this.patch(), this.tolerance)
+        : buildStats(buildVan(this._layout), this.membraan, this.patch(), 1, this.tolerance);
+      const vergrendeld = Object.keys(ORGANELLES).filter(id => !isUnlocked(v, id)).length;
+      const tip = editorTip(v.tips, {
+        gen: this.spel.generatie, netto: st.atpIn - st.atpUit, hexen: st.hexCount, heeftKern: st.heeftKern,
+        multi: !!this.multi, vergrendeld, gemSpec: this.multi ? lichaamInfo(this.multi).gemSpec : 1,
+        partners: this._layout.filter(o => ['mitochondrion', 'chloroplast', 'chemoplast'].includes(o.id)).length,
+      });
+      if (tip) { this.tipId = tip.id; document.getElementById('editor-tip-tekst').textContent = tip.tekst; }
+    }
+    el.classList.toggle('zichtbaar', !!this.tipId);
   }
 
   // ——— ecosysteem-overzicht: soorten × patches met trend en heersers ———
@@ -131,11 +229,7 @@ export class Editor {
   }
 
   // ——— bouwplan & statistieken ———
-  buildVanLayout() {
-    const b = {};
-    for (const o of this.layout) b[o.id] = (b[o.id] || 0) + 1;
-    return b;
-  }
+  buildVanLayout() { return buildVan(this.layout); }
 
   heeftKern() { return this.layout.some(o => o.id === 'nucleus'); }
 
@@ -145,43 +239,77 @@ export class Editor {
     this.bouwPalet();
     this.updateStats();
     this.tekenRooster();
+    if (this.multi) {
+      this.bouwTypeRij();
+      this.bouwPlanTypes();
+      this.updatePlanStats();
+      this.tekenPlan();
+    }
+    this.toonTip();
   }
 
   updateStats() {
     const build = this.buildVanLayout();
-    const patch = PATCHES[this.patchKeuze];
+    const patch = this.patch();
     const st = buildStats(build, this.membraan, patch, 1, this.tolerance);
     const el = document.getElementById('stats-lijst');
     const netto = st.atpIn - st.atpUit;
     const zwemNetto = netto - st.zwemkosten * st.mem.beweging;
-    const glucoseNetto = st.glucoseIn - st.glucoseUit;
+    // organellen draaien alleen zo hard als nodig: in rust verbrand je glucose naar verbruik, niet naar vermogen
+    const glucoseNetto = st.glucoseIn - glucoseRust(st);
 
     const rij = (label, waarde, kleur) =>
       `<div class="stat-rij"><span>${label}</span><strong style="color:${kleur || 'var(--inkt)'}">${waarde}</strong></div>`;
 
+    const spec = specialisatie(build);
     el.innerHTML = [
-      `<div class="stat-kop">ATP balance in ${patch.naam}</div>`,
+      `<div class="stat-kop">ATP balance in ${patch.naam}${this.multi ? ' · one cell' : ''}</div>`,
       rij('Production', `+${formatNum(st.atpIn)} /s`, 'var(--bio)'),
       rij('Osmoregulation', `−${formatNum(st.osmo)} /s`, 'var(--warm)'),
       st.tolPen > 0.001 ? rij('· incl. climate strain', `+${Math.round(st.tolPen * 100)}%`, 'var(--gevaar)') : '',
       rij('Resting', `${zin(netto)} /s`, netto >= 0 ? 'var(--bio)' : 'var(--gevaar)'),
       rij('Swimming', `${zin(zwemNetto)} /s`, zwemNetto >= 0 ? 'var(--bio)' : 'var(--warm)'),
       `<div class="stat-kop">Glucose</div>`,
-      rij('Own production', `${zin(glucoseNetto, 3)} /s`, glucoseNetto > 0.0005 ? 'var(--bio)' : 'var(--inkt-zacht)'),
+      rij('Made', `+${formatNum(st.glucoseIn, 3)} /s`, st.glucoseIn > 0.0005 ? 'var(--bio)' : 'var(--inkt-zacht)'),
+      rij('Burned at rest', `−${formatNum(glucoseRust(st), 3)} /s`, 'var(--warm)'),
+      rij('Balance', `${zin(glucoseNetto, 3)} /s`, glucoseNetto >= 0 ? 'var(--bio)' : 'var(--inkt-zacht)'),
+      glucoseNetto < 0 ? rij('A full store lasts', `${Math.round(st.storage / -glucoseNetto)} s`) : rij('Feeds itself', 'yes', 'var(--bio)'),
       `<div class="stat-kop">Body</div>`,
       rij('Size', `${st.hexCount} hexes`),
       rij('Speed', `${formatNum(st.snelheid / 10)}`),
       rij('Storage', `${formatNum(st.storage)}`),
       rij('Hit points', `${st.maxHp}`),
-      rij('Division cost', `${st.reproAmmonia} ammonia + ${st.reproFosfaat} phosphate`),
+      rij(this.multi ? 'Full division cost' : 'Division cost', `${kort(st.reproAmmonia)} ammonia + ${kort(st.reproFosfaat)} phosphate`),
+      this.multi ? `<div class="stat-kop">Division of labour</div>` : '',
+      this.multi ? rij('Specialisation', `${Math.round(spec * 100)}%`, spec >= 0.4 ? 'var(--bio)' : 'var(--warm)') : '',
+      this.multi ? rij('Output bonus', `+${Math.round(spec * CONSTANTS.CELL_SPECIALIZATION_STRENGTH * 100)}%`, 'var(--bio)') : '',
     ].join('');
 
     const tip = document.getElementById('stats-advies');
+    if (this.multi) {
+      const eerste = this.multi.plan[0].t === this.typeIdx;
+      if (netto < 0 && eerste) {
+        tip.textContent = '⚠ This is your first cell: every life starts as this one cell, alone. It burns more ATP than it makes — it will not survive long enough to grow the rest.';
+        tip.className = 'advies slecht';
+      } else if (netto < 0) {
+        tip.textContent = 'This cell type cannot feed itself. That is fine inside a body whose other cells make the power — it is how specialists work.';
+        tip.className = 'advies matig';
+      } else {
+        tip.textContent = spec >= 0.4
+          ? '✓ A real specialist: one job, done well.'
+          : 'A jack of all trades. Strip it down to one task and the cell does that task up to 50% better.';
+        tip.className = spec >= 0.4 ? 'advies goed' : 'advies matig';
+      }
+      return;
+    }
     if (netto < 0) {
       tip.textContent = '⚠ At rest you burn more ATP than you make. This will go wrong: add energy organelles or make your cell smaller.';
       tip.className = 'advies slecht';
     } else if (zwemNetto < 0) {
       tip.textContent = 'While swimming you eat into your reserves — swim in bursts or increase production.';
+      tip.className = 'advies matig';
+    } else if (glucoseNetto < 0 && st.storage / -glucoseNetto < 45) {
+      tip.textContent = `Enough ATP — but this cell burns a full glucose store in ${Math.round(st.storage / -glucoseNetto)} seconds. You will have to eat often, or give it a way to make its own food.`;
       tip.className = 'advies matig';
     } else {
       tip.textContent = '✓ Healthy energy balance. This cell can survive here.';
@@ -189,36 +317,62 @@ export class Editor {
     }
   }
 
-  // ——— palet ———
+  // ——— palet: eerst wat je hebt vrijgespeeld, dan wat je nog kunt verdienen ———
   bouwPalet() {
     const el = document.getElementById('organel-palet');
+    const v = this.spel.voortgang;
     const kern = this.heeftKern();
     el.innerHTML = '';
-    for (const [id, org] of Object.entries(ORGANELLES)) {
-      const vergrendeld = org.vereistKern && !kern;
+    const alle = Object.entries(ORGANELLES);
+    const vrij = alle.filter(([id]) => isUnlocked(v, id));
+    const slot = alle.filter(([id]) => !isUnlocked(v, id));
+
+    const kaartVoor = (id, org, opSlot) => {
+      const mistKern = org.vereistKern && !kern;
       const teDuur = org.mp > this.mp;
       const kaart = document.createElement('button');
-      kaart.className = 'organel-kaart' + (this.geselecteerd === id ? ' geselecteerd' : '') + (vergrendeld || teDuur ? ' uit' : '');
+      const nieuw = this.nieuwOrg.includes(id);
+      kaart.className = 'organel-kaart'
+        + (this.geselecteerd === id ? ' geselecteerd' : '')
+        + (opSlot ? ' slot' : (mistKern || teDuur ? ' uit' : ''))
+        + (nieuw ? ' nieuw' : '');
       kaart.innerHTML = `
         <canvas width="44" height="44"></canvas>
         <span class="ok-naam">${org.naam}</span>
         <span class="ok-mp">${org.mp} MP</span>
-        ${vergrendeld ? '<span class="ok-slot">🔒 needs nucleus</span>' : ''}
+        ${opSlot ? '<span class="ok-slot">🔒 locked</span>' : mistKern ? '<span class="ok-slot">needs nucleus</span>' : ''}
+        ${nieuw ? '<span class="ok-nieuw">NEW</span>' : ''}
       `;
       kaart.addEventListener('click', () => {
-        if (vergrendeld) { sfx.fout(); return; }
+        if (opSlot || mistKern) {
+          // niet te plaatsen, maar wel te bekijken: zo zie je wat je ervoor moet doen
+          sfx.fout();
+          this.infoId = id;
+          this.toonInfo(id);
+          return;
+        }
         this.geselecteerd = this.geselecteerd === id ? null : id;
+        this.infoId = this.geselecteerd;
         sfx.klik();
         this.bouwPalet();
         this.tekenRooster();
       });
       // zweven over een kaart toont de economie van dat organel
       kaart.addEventListener('mouseenter', () => this.toonInfo(id));
-      kaart.addEventListener('mouseleave', () => this.toonInfo(this.geselecteerd));
+      kaart.addEventListener('mouseleave', () => this.toonInfo(this.infoId));
       el.appendChild(kaart);
       tekenMiniGlyph(kaart.querySelector('canvas'), org);
+    };
+
+    for (const [id, org] of vrij) kaartVoor(id, org, false);
+    if (slot.length) {
+      const kop = document.createElement('p');
+      kop.className = 'palet-kop';
+      kop.textContent = 'Locked — earn them in the sea';
+      el.appendChild(kop);
+      for (const [id, org] of slot) kaartVoor(id, org, true);
     }
-    this.toonInfo(this.geselecteerd);
+    this.toonInfo(this.infoId);
   }
 
   // ——— infokaart: wat doet dit organel in de economie van je cel? ———
@@ -254,8 +408,18 @@ export class Editor {
     if (org.wapen) chips.push(`<span class="oi-chip">weapon: <b style="color:var(--gevaar)">damages cells</b> on contact</span>`);
     if (org.toxine) chips.push(`<span class="oi-chip">weapon: <b style="color:#a6e22e">release a toxin cloud</b> (F / button)</span>`);
     if (org.lysosoom) chips.push(`<span class="oi-chip">digests engulfed prey <b style="color:var(--bio)">much faster</b> + cracks tough walls</span>`);
+    if (org.neus) chips.push(`<span class="oi-chip">shows <b style="color:var(--bio)">arrows to the nearest food</b> and building material</span>`);
     if (org.eukaryoot) chips.push(`<span class="oi-chip">unlocks <b style="color:var(--bio)">advanced organelles</b></span>`);
     chips.push(`<span class="oi-chip">division cost <b style="color:${COMPOUNDS.ammonia.kleur}">+${org.comp.ammonia} ammonia</b> <b style="color:${COMPOUNDS.phosphates.kleur}">+${org.comp.phosphates} phosphate</b></span>`);
+
+    // vergrendeld? vertel precies hoe je het verdient, met de stand van nu
+    let slotBlok = '';
+    if (!isUnlocked(this.spel.voortgang, id)) {
+      const s = slotTekst(this.spel.unlockCtx, id);
+      slotBlok = `<div class="oi-slot"><b>🔒 How to unlock</b><br>${s.hoe}${s.voortgang ? `<em>So far: ${s.voortgang}</em>` : ''}</div>`;
+    } else if (org.vereistKern && !this.heeftKern()) {
+      slotBlok = `<div class="oi-slot"><b>Needs a nucleus</b><br>You have earned this organelle, but ${this.multi ? 'this cell type' : 'your cell'} needs a nucleus before it can hold one.</div>`;
+    }
 
     const heeftOmgeving = Object.keys(org.processes).some(p => Object.keys(PROCESSES[p].in).some(c => COMPOUNDS[c].ambient));
     el.innerHTML = `
@@ -267,6 +431,7 @@ export class Editor {
         </div>
       </div>
       <p class="oi-uitleg">${org.uitleg}</p>
+      ${slotBlok}
       <div class="oi-chips">${chips.join('')}</div>
       ${heeftOmgeving ? '<p class="oi-voetnoot">◦ = taken from the environment — check the patch map to see where it is plentiful.</p>' : ''}
     `;
@@ -305,12 +470,16 @@ export class Editor {
 
   // ——— hexrooster ———
   resizeCanvas() {
-    const rect = this.canvas.parentElement.getBoundingClientRect();
-    this.canvas.width = rect.width * DPR;
-    this.canvas.height = rect.height * DPR;
-    this.canvas.style.width = rect.width + 'px';
-    this.canvas.style.height = rect.height + 'px';
+    for (const cv of [this.canvas, this.planCanvas]) {
+      const rect = cv.parentElement.getBoundingClientRect();
+      if (rect.width < 2 || rect.height < 2) continue; // tab niet zichtbaar
+      cv.width = rect.width * DPR;
+      cv.height = rect.height * DPR;
+      cv.style.width = rect.width + 'px';
+      cv.style.height = rect.height + 'px';
+    }
     this.tekenRooster();
+    if (this.multi) this.tekenPlan();
   }
 
   hexMaat() { return Math.min(this.canvas.width, this.canvas.height) / (GRID_R * 4 + 2); }
@@ -322,9 +491,9 @@ export class Editor {
     return pixelToHex(x, y, this.hexMaat());
   }
 
-  binnenRooster(q, r) {
+  binnenRooster(q, r, straal = GRID_R) {
     const s = -q - r;
-    return Math.max(Math.abs(q), Math.abs(r), Math.abs(s)) <= GRID_R;
+    return Math.max(Math.abs(q), Math.abs(r), Math.abs(s)) <= straal;
   }
 
   bezet(q, r) {
@@ -345,14 +514,13 @@ export class Editor {
 
     // rechtsklik (muis) óf de remove-modus (touch) verwijdert
     if (rechts || this.verwijderModus) {
-      // verwijderen
       const o = this.bezet(h.q, h.r);
       if (!o) return;
       if (this.layout.length <= 1) { sfx.fout(); return; } // minstens één organel
       const geplaatstNu = o.nieuw === true;
-      const kosten = geplaatstNu ? 0 : CONSTANTS.REMOVE_ORGANELLE_MP;
+      const kosten = geplaatstNu || o.vers ? 0 : CONSTANTS.REMOVE_ORGANELLE_MP;
       const restitutie = geplaatstNu ? ORGANELLES[o.id].mp : 0;
-      if (!geplaatstNu && this.mp < kosten) { sfx.fout(); return; }
+      if (this.mp < kosten) { sfx.fout(); return; }
       // kern verwijderen terwijl er kern-organellen zijn? niet toegestaan
       if (o.id === 'nucleus' && this.layout.some(x => ORGANELLES[x.id].vereistKern)) { sfx.fout(); return; }
       this.layout = this.layout.filter(x => x !== o);
@@ -364,6 +532,8 @@ export class Editor {
 
     if (!this.geselecteerd) return;
     const org = ORGANELLES[this.geselecteerd];
+    if (!isUnlocked(this.spel.voortgang, this.geselecteerd)) { sfx.fout(); return; }
+    if (org.vereistKern && !this.heeftKern()) { sfx.fout(); return; }
     if (org.mp > this.mp) { sfx.fout(); return; }
     // passen alle hexen?
     for (const [hq, hr] of org.hexes) {
@@ -389,10 +559,7 @@ export class Editor {
       for (let r = -GRID_R; r <= GRID_R; r++) {
         if (!this.binnenRooster(q, r)) continue;
         const p = hexToPixel(q, r, maat);
-        const pts = hexCorners(p.x, p.y, maat * 0.94);
-        ctx.beginPath();
-        pts.forEach(([x, y], i) => i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y));
-        ctx.closePath();
+        hexPad(ctx, p.x, p.y, maat * 0.94);
         ctx.strokeStyle = 'rgba(94,255,200,0.10)';
         ctx.lineWidth = 1;
         ctx.stroke();
@@ -409,10 +576,7 @@ export class Editor {
       }
       for (const [hq, hr] of org.hexes) {
         const p = hexToPixel(this.hover.q + hq, this.hover.r + hr, maat);
-        const pts = hexCorners(p.x, p.y, maat * 0.94);
-        ctx.beginPath();
-        pts.forEach(([x, y], i) => i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y));
-        ctx.closePath();
+        hexPad(ctx, p.x, p.y, maat * 0.94);
         ctx.fillStyle = past ? hexAlpha(org.kleur, 0.25) : 'rgba(255,77,126,0.25)';
         ctx.fill();
       }
@@ -423,10 +587,7 @@ export class Editor {
       const org = ORGANELLES[o.id];
       for (const [hq, hr] of org.hexes) {
         const p = hexToPixel(o.q + hq, o.r + hr, maat);
-        const pts = hexCorners(p.x, p.y, maat * 0.94);
-        ctx.beginPath();
-        pts.forEach(([x, y], i) => i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y));
-        ctx.closePath();
+        hexPad(ctx, p.x, p.y, maat * 0.94);
         ctx.fillStyle = hexAlpha(org.kleur, o.nieuw ? 0.34 : 0.22);
         ctx.fill();
         ctx.strokeStyle = hexAlpha(org.kleur, 0.7);
@@ -438,6 +599,340 @@ export class Editor {
     }
 
     ctx.restore();
+  }
+
+  // ═══════════ meercellig: celtypes ═══════════
+  typeInfo(i) {
+    const build = buildVan(this.multi.types[i].layout);
+    const rol = typeRol(build);
+    // twee types met dezelfde rol? dan krijgt de latere een letter
+    const eerder = this.multi.types.slice(0, i).filter(t => typeRol(buildVan(t.layout)).naam === rol.naam).length;
+    return {
+      build, naam: eerder ? `${rol.naam} ${'BCDE'[eerder - 1]}` : rol.naam, glyph: rol.glyph, kleur: this.multi.types[i].kleur,
+      spec: specialisatie(build),
+      aantal: this.multi.plan.filter(c => c.t === i).length,
+      hexen: Object.entries(build).reduce((s, [id, n]) => s + ORGANELLES[id].hexes.length * n, 0),
+    };
+  }
+
+  // chips boven het organellenrooster: welk celtype bewerk je?
+  bouwTypeRij() {
+    const el = document.getElementById('type-rij');
+    el.innerHTML = '';
+    this.multi.types.forEach((t, i) => {
+      const info = this.typeInfo(i);
+      const chip = document.createElement('button');
+      chip.className = 'type-chip' + (i === this.typeIdx ? ' geselecteerd' : '');
+      chip.innerHTML = `<i style="background:${info.kleur}"></i>${info.naam} <em>×${info.aantal}</em>`;
+      chip.addEventListener('click', () => {
+        this.typeIdx = i;
+        this.planType = i;
+        this.geselecteerd = null; this.infoId = null;
+        sfx.klik();
+        this.updateAlles();
+      });
+      el.appendChild(chip);
+    });
+    const tekst = document.createElement('span');
+    tekst.className = 'type-rij-tekst';
+    tekst.textContent = this.multi.types[this.typeIdx].nieuw
+      ? 'A fresh copy: taking parts off is free this generation.'
+      : 'Changes apply to every cell of this type.';
+    el.appendChild(tekst);
+  }
+
+  bouwPlanTypes() {
+    if (!this.multi) return;
+    const el = document.getElementById('plan-types');
+    el.innerHTML = '';
+    this.multi.types.forEach((t, i) => {
+      const info = this.typeInfo(i);
+      const delen = Object.entries(info.build)
+        .filter(([id]) => id !== 'cytoplasm')
+        .map(([id, n]) => `${n}× ${ORGANELLES[id].naam.toLowerCase()}`).join(', ') || 'cytoplasm only';
+      const kaart = document.createElement('button');
+      kaart.className = 'type-kaart' + (i === this.planType ? ' geselecteerd' : '');
+      kaart.innerHTML = `
+        <i style="background:${info.kleur}"></i>
+        <strong>${info.naam}</strong>
+        <span class="tk-n">×${info.aantal}</span>
+        <span class="tk-meta">${delen}<br>${info.hexen} hexes · ${Math.round(info.spec * 100)}% specialised</span>`;
+      kaart.addEventListener('click', () => {
+        this.planType = i;
+        sfx.klik();
+        this.bouwPlanTypes();
+        this.tekenPlan();
+      });
+      el.appendChild(kaart);
+      if (i === this.planType) {
+        const knoppen = document.createElement('div');
+        knoppen.className = 'tk-knoppen';
+        const bewerk = document.createElement('button');
+        bewerk.className = 'knop mini';
+        bewerk.textContent = 'Edit this cell type';
+        bewerk.addEventListener('click', () => { this.typeIdx = i; sfx.klik(); this.toonTab('cel'); this.updateAlles(); });
+        knoppen.appendChild(bewerk);
+        if (this.multi.types.length > 1 && info.aantal === 0) {
+          const weg = document.createElement('button');
+          weg.className = 'knop mini';
+          weg.textContent = 'Delete';
+          weg.addEventListener('click', () => this.verwijderType(i));
+          knoppen.appendChild(weg);
+        }
+        el.appendChild(knoppen);
+      }
+    });
+    const vol = this.multi.types.length >= CONSTANTS.MAX_CELL_TYPES;
+    const nieuw = document.createElement('button');
+    nieuw.className = 'knop mini plan-nieuw';
+    nieuw.disabled = vol || this.mp < CONSTANTS.NEW_CELL_TYPE_MP;
+    nieuw.textContent = vol ? `${CONSTANTS.MAX_CELL_TYPES} cell types is the most a body can have`
+      : `＋ New cell type: copy the selected one (${CONSTANTS.NEW_CELL_TYPE_MP} MP)`;
+    nieuw.title = 'You can strip parts off the copy for free this generation.';
+    nieuw.addEventListener('click', () => this.nieuwType());
+    el.appendChild(nieuw);
+  }
+
+  nieuwType() {
+    if (this.mp < CONSTANTS.NEW_CELL_TYPE_MP || this.multi.types.length >= CONSTANTS.MAX_CELL_TYPES) { sfx.fout(); return; }
+    const bron = this.multi.types[this.planType];
+    const gebruikt = this.multi.types.map(t => t.kleur);
+    const kleur = TYPE_KLEUREN.find(k => !gebruikt.includes(k)) || TYPE_KLEUREN[this.multi.types.length % TYPE_KLEUREN.length];
+    // een verse kopie mag je gratis uitkleden: zo maak je in één generatie een specialist
+    this.multi.types.push({ kleur, layout: bron.layout.map(({ id, q, r }) => ({ id, q, r, vers: true })), nieuw: true });
+    this.mp -= CONSTANTS.NEW_CELL_TYPE_MP;
+    this.planType = this.multi.types.length - 1;
+    this.typeIdx = this.planType;
+    sfx.plaats();
+    this.updateAlles();
+  }
+
+  verwijderType(i) {
+    if (this.multi.types.length <= 1 || this.multi.plan.some(c => c.t === i)) { sfx.fout(); return; }
+    if (this.multi.types[i].nieuw) this.mp = clamp(this.mp + CONSTANTS.NEW_CELL_TYPE_MP, 0, CONSTANTS.MUTATION_POINTS);
+    this.multi.types.splice(i, 1);
+    for (const c of this.multi.plan) if (c.t > i) c.t--;
+    this.planType = Math.min(this.planType, this.multi.types.length - 1);
+    this.typeIdx = Math.min(this.typeIdx, this.multi.types.length - 1);
+    sfx.klik();
+    this.updateAlles();
+  }
+
+  // ═══════════ meercellig: lichaamsplan ═══════════
+  planMaat() { return Math.min(this.planCanvas.width, this.planCanvas.height) / (PLAN_R * 4 + 2.6); }
+
+  planNaarHex(e) {
+    const rect = this.planCanvas.getBoundingClientRect();
+    const x = (e.clientX - rect.left) * DPR - this.planCanvas.width / 2;
+    const y = (e.clientY - rect.top) * DPR - this.planCanvas.height / 2;
+    return pixelToHex(x, y, this.planMaat());
+  }
+
+  planCel(q, r) { return this.multi.plan.find(c => c.q === q && c.r === r); }
+
+  planVerbonden(cellen) {
+    if (!cellen.length) return false;
+    const gezien = new Set([`${cellen[0].q},${cellen[0].r}`]);
+    const rij = [cellen[0]];
+    while (rij.length) {
+      const c = rij.pop();
+      for (const [dq, dr] of BUREN) {
+        const sleutel = `${c.q + dq},${c.r + dr}`;
+        if (gezien.has(sleutel)) continue;
+        const buur = cellen.find(o => o.q === c.q + dq && o.r === c.r + dr);
+        if (buur) { gezien.add(sleutel); rij.push(buur); }
+      }
+    }
+    return gezien.size === cellen.length;
+  }
+
+  onPlanClick(e, rechts) {
+    const h = this.planNaarHex(e);
+    if (!this.binnenRooster(h.q, h.r, PLAN_R)) return;
+    const plan = this.multi.plan;
+    const cel = this.planCel(h.q, h.r);
+
+    if (rechts || this.planVerwijder) {
+      if (!cel) return;
+      if (cel === plan[0]) { sfx.fout(); this.planMelding = 'That is your first cell: every life starts there. You can change its type, but not remove it.'; this.toonPlanInfo(); return; }
+      const rest = plan.filter(c => c !== cel);
+      if (!this.planVerbonden(rest)) { sfx.fout(); this.planMelding = 'Removing that cell would split your body in two.'; this.toonPlanInfo(); return; }
+      if (!cel.nieuw && this.mp < CONSTANTS.BODY_CELL_REMOVE_MP) { sfx.fout(); return; }
+      this.mp = clamp(this.mp + (cel.nieuw ? CONSTANTS.BODY_CELL_MP : -CONSTANTS.BODY_CELL_REMOVE_MP), 0, CONSTANTS.MUTATION_POINTS);
+      this.multi.plan = rest;
+      sfx.klik();
+      this.planMelding = null;
+      this.updateAlles();
+      return;
+    }
+
+    if (cel) {
+      // bestaande cel een ander type geven
+      if (cel.t === this.planType) return;
+      const kosten = cel.nieuw ? 0 : CONSTANTS.BODY_CELL_REMOVE_MP;
+      if (this.mp < kosten) { sfx.fout(); return; }
+      this.mp -= kosten;
+      cel.t = this.planType;
+      sfx.plaats();
+      this.planMelding = null;
+      this.updateAlles();
+      return;
+    }
+
+    if (plan.length >= CONSTANTS.MAX_BODY_CELLS) { sfx.fout(); this.planMelding = `A body can have at most ${CONSTANTS.MAX_BODY_CELLS} cells.`; this.toonPlanInfo(); return; }
+    if (!BUREN.some(([dq, dr]) => this.planCel(h.q + dq, h.r + dr))) { sfx.fout(); this.planMelding = 'A new cell has to touch the body.'; this.toonPlanInfo(); return; }
+    if (this.mp < CONSTANTS.BODY_CELL_MP) { sfx.fout(); this.planMelding = `Adding a cell costs ${CONSTANTS.BODY_CELL_MP} MP. You are out of mutation points for this generation.`; this.toonPlanInfo(); return; }
+    plan.push({ t: this.planType, q: h.q, r: h.r, nieuw: true });
+    this.mp -= CONSTANTS.BODY_CELL_MP;
+    sfx.plaats();
+    this.planMelding = null;
+    this.updateAlles();
+  }
+
+  tekenPlan() {
+    if (!this.multi) return;
+    const ctx = this.planCtx;
+    const w = this.planCanvas.width, h = this.planCanvas.height;
+    const maat = this.planMaat();
+    ctx.clearRect(0, 0, w, h);
+    ctx.save();
+    ctx.translate(w / 2, h / 2);
+
+    for (let q = -PLAN_R; q <= PLAN_R; q++) {
+      for (let r = -PLAN_R; r <= PLAN_R; r++) {
+        if (!this.binnenRooster(q, r, PLAN_R)) continue;
+        const p = hexToPixel(q, r, maat);
+        hexPad(ctx, p.x, p.y, maat * 0.95);
+        ctx.strokeStyle = 'rgba(94,255,200,0.09)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
+    }
+
+    // hover: waar zou een cel komen?
+    const hv = this.planHover;
+    if (hv && this.binnenRooster(hv.q, hv.r, PLAN_R) && !this.planCel(hv.q, hv.r) && !this.planVerwijder) {
+      const kan = BUREN.some(([dq, dr]) => this.planCel(hv.q + dq, hv.r + dr))
+        && this.mp >= CONSTANTS.BODY_CELL_MP && this.multi.plan.length < CONSTANTS.MAX_BODY_CELLS;
+      const p = hexToPixel(hv.q, hv.r, maat);
+      hexPad(ctx, p.x, p.y, maat * 0.95);
+      ctx.fillStyle = kan ? hexAlpha(this.multi.types[this.planType].kleur, 0.22) : 'rgba(255,77,126,0.18)';
+      ctx.fill();
+    }
+
+    const infos = this.multi.types.map((t, i) => this.typeInfo(i));
+    this.multi.plan.forEach((c, i) => {
+      const info = infos[c.t];
+      const p = hexToPixel(c.q, c.r, maat);
+      // een cel is rond: een bolletje in zijn hex
+      ctx.beginPath(); ctx.arc(p.x, p.y, maat * 0.82, 0, TAU);
+      ctx.fillStyle = hexAlpha(info.kleur, c.nieuw ? 0.36 : 0.22);
+      ctx.fill();
+      ctx.strokeStyle = hexAlpha(info.kleur, hv && hv.q === c.q && hv.r === c.r ? 1 : 0.8);
+      ctx.lineWidth = (c.t === this.planType ? 2.6 : 1.5) * DPR;
+      ctx.stroke();
+      tekenGlyphOpCtx(ctx, { glyph: info.glyph, kleur: info.kleur }, p.x, p.y - maat * 0.08, maat * 0.42);
+      // groeivolgorde
+      ctx.fillStyle = 'rgba(232,246,240,0.7)';
+      ctx.font = `${Math.round(maat * 0.26)}px "IBM Plex Mono", monospace`;
+      ctx.textAlign = 'center';
+      ctx.fillText(String(i + 1), p.x, p.y + maat * 0.62);
+      if (i === 0) {
+        // de eerste cel: hier begint elk leven
+        ctx.beginPath(); ctx.arc(p.x, p.y, maat * 0.95, 0, TAU);
+        ctx.setLineDash([4 * DPR, 5 * DPR]);
+        ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+        ctx.lineWidth = 1.3 * DPR;
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+    });
+    ctx.restore();
+  }
+
+  toonPlanInfo() {
+    if (!this.multi) return;
+    const el = document.getElementById('plan-info');
+    if (this.planMelding) { el.innerHTML = `<b>${this.planMelding}</b>`; return; }
+    const hv = this.planHover;
+    const cel = hv ? this.planCel(hv.q, hv.r) : null;
+    if (cel) {
+      const i = this.multi.plan.indexOf(cel);
+      const b = lichaamBonussen(this.multi)[i];
+      const info = this.typeInfo(cel.t);
+      el.innerHTML = `<b>Cell ${i + 1} · ${info.naam}</b>${i === 0 ? ' — your first cell: every life starts here' : ''}<br>
+        Works <b>+${Math.round(b.bonus * 100)}%</b> better: +${Math.round(b.spec * CONSTANTS.CELL_SPECIALIZATION_STRENGTH * 100)}% from specialisation,
+        +${Math.round(b.zelfde * CONSTANTS.CELL_ADJACENCY_SPECIALIZATION_BONUS * 100)}% from ${b.zelfde} neighbour${b.zelfde === 1 ? '' : 's'} of its own kind.`;
+      return;
+    }
+    const touch = document.body.classList.contains('touch');
+    el.innerHTML = touch
+      ? `Pick a cell type on the left, then tap an empty spot next to your body to add a cell (${CONSTANTS.BODY_CELL_MP} MP). Tap a cell to give it the selected type. The numbers are the order in which your body grows.`
+      : `Pick a cell type on the left, then click an empty spot next to your body to add a cell (${CONSTANTS.BODY_CELL_MP} MP). Click a cell to give it the selected type; right-click removes it. The numbers are the order in which your body grows.`;
+  }
+
+  updatePlanStats() {
+    if (!this.multi) return;
+    const patch = this.patch();
+    const vol = bodyStats(this.multi, this.membraan, patch, this.tolerance);
+    const een = bodyStats(this.multi, this.membraan, patch, this.tolerance, 1);
+    const info = lichaamInfo(this.multi);
+    const netto = vol.atpIn - vol.atpUit;
+    const zwem = netto - vol.zwemkosten * vol.mem.beweging;
+    const eenNetto = een.atpIn - een.atpUit;
+    const glucose = vol.glucoseIn - glucoseRust(vol);
+    let groei = 0;
+    for (const c of this.multi.plan.slice(1)) {
+      const k = delingsKosten(buildVan(this.multi.types[c.t].layout));
+      groei += (k.ammonia + k.fosfaat) * CONSTANTS.BODY_GROWTH_COST;
+    }
+    const rij = (label, waarde, kleur) =>
+      `<div class="stat-rij"><span>${label}</span><strong style="color:${kleur || 'var(--inkt)'}">${waarde}</strong></div>`;
+    const eis = (ok, label, waarde) =>
+      `<div class="eis ${ok ? 'ok' : ''}"><i>${ok ? '✓' : '○'}</i><span>${label}</span><b>${waarde}</b></div>`;
+    const C = CONSTANTS;
+
+    document.getElementById('plan-stats').innerHTML = [
+      `<div class="stat-kop">Fully grown · ${info.cellen} cells in ${patch.naam}</div>`,
+      rij('Production', `+${formatNum(vol.atpIn)} /s`, 'var(--bio)'),
+      rij('Upkeep', `−${formatNum(vol.atpUit)} /s`, 'var(--warm)'),
+      rij('Resting', `${zin(netto)} /s`, netto >= 0 ? 'var(--bio)' : 'var(--gevaar)'),
+      rij('Swimming', `${zin(zwem)} /s`, zwem >= 0 ? 'var(--bio)' : 'var(--warm)'),
+      rij('Glucose made', `+${formatNum(vol.glucoseIn, 3)} /s`, vol.glucoseIn > 0.0005 ? 'var(--bio)' : 'var(--inkt-zacht)'),
+      rij('Glucose burned', `−${formatNum(vol.glucoseRust, 3)} /s`, 'var(--warm)'),
+      glucose < 0 ? rij('A full store lasts', `${Math.round(vol.storage / -glucose)} s`, vol.storage / -glucose < 90 ? 'var(--gevaar)' : 'var(--inkt)') : rij('Feeds itself', 'yes, in daylight', 'var(--bio)'),
+      rij('Speed', `${formatNum(vol.snelheid / 10)}`),
+      rij('Storage', `${formatNum(vol.storage)}`),
+      rij('Hit points', `${vol.maxHp}`),
+      `<div class="stat-kop">As a single first cell</div>`,
+      rij('Resting', `${zin(eenNetto)} /s`, eenNetto >= 0 ? 'var(--bio)' : 'var(--gevaar)'),
+      rij('To grow the rest', `${formatNum(groei)} building material`),
+      `<div class="stat-kop">To outgrow the microscope</div>`,
+      eis(info.cellen >= C.COLONY_SIZE_REQUIRED_FOR_MACROSCOPIC, 'Cells', `${info.cellen} / ${C.COLONY_SIZE_REQUIRED_FOR_MACROSCOPIC}`),
+      eis(info.typesInGebruik >= C.CELL_TYPES_REQUIRED_FOR_MACROSCOPIC, 'Cell types in use', `${info.typesInGebruik} / ${C.CELL_TYPES_REQUIRED_FOR_MACROSCOPIC}`),
+      eis(info.gemSpec >= C.SPECIALIZATION_REQUIRED_FOR_MACROSCOPIC, 'Average specialisation', `${Math.round(info.gemSpec * 100)}% / ${Math.round(C.SPECIALIZATION_REQUIRED_FOR_MACROSCOPIC * 100)}%`),
+    ].join('');
+
+    const tip = document.getElementById('plan-advies');
+    if (eenNetto < 0) {
+      tip.textContent = '⚠ Your first cell cannot keep itself alive. Every life starts as that one cell, alone — give it a way to make energy, or pick another type for cell 1.';
+      tip.className = 'advies slecht';
+    } else if (netto < 0) {
+      tip.textContent = '⚠ Fully grown, this body burns more ATP than it makes. Add power cells or drop a few hungry ones.';
+      tip.className = 'advies slecht';
+    } else if (glucose < 0 && vol.storage / -glucose < 90) {
+      tip.textContent = `⚠ Fully grown, this body burns a full glucose store in ${Math.round(vol.storage / -glucose)} seconds. No sea has that many sugar clouds. Give it green cells that make food — or it must live by swallowing other cells.`;
+      tip.className = 'advies slecht';
+    } else if (info.macro) {
+      tip.textContent = '✓ This body is ready. Grow it to its full size out in the sea, reproduce, and you have outgrown the microscope.';
+      tip.className = 'advies goed';
+    } else if (zwem < 0) {
+      tip.textContent = 'This body lives, but swimming eats into its reserves. More power cells, or fewer flagella.';
+      tip.className = 'advies matig';
+    } else {
+      tip.textContent = '✓ A body that can live. Now make it bigger and give its cells different jobs.';
+      tip.className = 'advies goed';
+    }
   }
 
   // ——— patchkaart ———
@@ -466,6 +961,7 @@ export class Editor {
     sfx.klik();
     this.tekenKaart();
     this.updateStats();
+    if (this.multi) this.updatePlanStats();
   }
 
   tekenKaart() {
@@ -477,6 +973,7 @@ export class Editor {
     cv.style.height = Math.max(rect.height, 200) + 'px';
     const ctx = this.mapCtx;
     const w = cv.width, h = cv.height;
+    const planeet = this.spel.planeet;
 
     // dieptegradiënt
     const g = ctx.createLinearGradient(0, 0, 0, h);
@@ -488,7 +985,7 @@ export class Editor {
 
     // verbindingen
     ctx.lineWidth = 2 * DPR;
-    for (const [pid, patch] of Object.entries(PATCHES)) {
+    for (const patch of Object.values(PATCHES)) {
       for (const buur of patch.buren) {
         const b = PATCHES[buur];
         ctx.strokeStyle = 'rgba(94,255,200,0.16)';
@@ -505,6 +1002,7 @@ export class Editor {
       const R = 0.052 * Math.min(w, h * 1.4);
       const bereikbaar = pid === huidig || PATCHES[huidig].buren.includes(pid);
       const gekozen = pid === this.patchKeuze;
+      const nu = patchNu(pid, planeet);
 
       ctx.beginPath(); ctx.arc(x, y, R, 0, TAU);
       ctx.fillStyle = hexAlpha(patch.accent, gekozen ? 0.4 : bereikbaar ? 0.18 : 0.07);
@@ -520,6 +1018,13 @@ export class Editor {
         ctx.stroke();
         ctx.setLineDash([]);
       }
+      // gebeurtenis in deze patch
+      if (nu.eventHier) {
+        ctx.font = `${Math.round(R * 0.9)}px sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(EVENTS[nu.eventHier].sym, x, y + R * 0.32);
+      }
 
       ctx.fillStyle = bereikbaar ? '#e8f6f0' : 'rgba(232,246,240,0.35)';
       ctx.font = `${11 * DPR}px "IBM Plex Mono", monospace`;
@@ -530,17 +1035,18 @@ export class Editor {
       ctx.fillText(patch.diepte, x, y + R + 26 * DPR);
     }
 
-    // infopaneel van gekozen patch
-    const patch = PATCHES[this.patchKeuze];
+    // infopaneel van gekozen patch — de waarden van nú, niet die van het begin
+    const patch = this.patch();
     const el = document.getElementById('patch-info');
     const balk = (label, v, kleur) => `
       <div class="omg-rij"><span>${label}</span>
-        <span class="omg-balk"><i style="width:${Math.round(v * 100)}%;background:${kleur}"></i></span>
+        <span class="omg-balk"><i style="width:${Math.round(clamp(v, 0, 1) * 100)}%;background:${kleur}"></i></span>
       </div>`;
     const bewoners = patchPopulaties(this.spel.species, this.patchKeuze);
     el.innerHTML = `
       <h3 style="color:${patch.accent}">${patch.naam} <small>· ${patch.diepte}</small></h3>
       <p>${patch.info}</p>
+      ${patch.eventHier ? `<span class="event-chip">${EVENTS[patch.eventHier].sym} ${EVENTS[patch.eventHier].naam}: ${EVENTS[patch.eventHier].kort}</span>` : ''}
       ${balk('Sunlight', patch.ambient.sunlight, COMPOUNDS.sunlight.kleur)}
       ${balk('Oxygen', patch.ambient.oxygen, COMPOUNDS.oxygen.kleur)}
       ${balk('Sulfide (H₂S)', patch.ambient.hydrogensulfide, COMPOUNDS.hydrogensulfide.kleur)}
@@ -561,50 +1067,102 @@ export class Editor {
       ${bewoners.length === 0 ? '<p class="leeg">Uninhabited.</p>' : bewoners.map(b =>
         `<div class="bewoner"><i style="background:${b.kleur}"></i><em>${b.naam}</em><span>${b.pop} ${b.gedrag === 'jager' ? '· hunter ⚔' : ''}</span></div>`
       ).join('')}
-      ${this.patchKeuze !== this.spel.patchId ? `<p class="migratie">→ After dividing, your species migrates to ${patch.naam}.</p>` : ''}
+      ${this.patchKeuze !== this.spel.patchId ? `<p class="migratie">→ When you confirm, about a third of your species here migrates to ${patch.naam} — and you swim with them.</p>` : ''}
     `;
   }
 
   // ——— generatierapport ———
   vulRapport() {
     const el = document.getElementById('rapport-inhoud');
-    if (!this.rapport) {
-      el.innerHTML = '<p class="leeg">No report yet — this is your first generation.</p>';
+    const r = this.rapport;
+    const v = this.spel.voortgang;
+    const planeet = this.spel.planeet;
+    const volgende = REIS.find(m => !v.mijlpalen.includes(m.id));
+
+    const reis = `
+      <div class="rapport-blok">
+        <h4>Your journey</h4>
+        <ul class="reis-lijst">
+          ${REIS.map(m => {
+            const klaar = v.mijlpalen.includes(m.id);
+            const nu = volgende && volgende.id === m.id;
+            return `<li class="${klaar ? 'klaar' : nu ? 'nu' : ''}"><b>${m.naam}</b>${nu ? `<span>${m.doel}</span>` : ''}</li>`;
+          }).join('')}
+        </ul>
+      </div>`;
+
+    const meter = (label, v01, kleur) => `
+      <div class="meter-rij"><span>${label}</span>
+        <span class="omg-balk"><i style="width:${Math.round(clamp(v01, 0, 1) * 100)}%;background:${kleur}"></i></span>
+        <b>${Math.round(v01 * 100)}%</b></div>`;
+    const ev = planeet.event;
+    const zee = `
+      <div class="rapport-blok">
+        <h4>The changing sea</h4>
+        ${ev ? `<span class="event-chip">${EVENTS[ev.type].sym} ${EVENTS[ev.type].naam}${ev.pid ? ` in ${PATCHES[ev.pid].naam}` : ''} · ${ev.over} more generation${ev.over === 1 ? '' : 's'}</span>` : ''}
+        ${meter('Free glucose', planeet.glucose, COMPOUNDS.glucose.kleur)}
+        ${meter('Oxygen', planeet.zuurstof, COMPOUNDS.oxygen.kleur)}
+        ${(r && r.wereld && r.wereld.length) ? r.wereld.map(m => `<p>· ${m}</p>`).join('') : ''}
+      </div>`;
+
+    if (!r) {
+      el.innerHTML = `<div class="rapport-twee"><div>
+        <div class="rapport-blok"><h4>Your species</h4><p>No report yet — this is your first generation.</p></div>
+        ${zee}</div><div>${reis}</div></div>`;
       return;
     }
-    const r = this.rapport;
+
+    const nieuw = [];
+    for (const id of r.nieuwOrg || []) nieuw.push(`🔓 You unlocked the <b>${ORGANELLES[id].naam.toLowerCase()}</b>. It is waiting in the ${this.multi ? 'Cell Types' : 'Build Cell'} tab.`);
+    for (const id of r.nieuwReis || []) nieuw.push(`★ Journey step reached: <b>${REIS.find(m => m.id === id).naam}</b>.`);
+
     el.innerHTML = `
-      <div class="rapport-blok">
-        <h4>Your species</h4>
-        <p>${r.speler}</p>
-      </div>
-      <div class="rapport-blok">
-        <h4>Mutations in other species</h4>
-        ${r.mutaties.map(m => `<p>· ${m}</p>`).join('') || '<p class="leeg">None.</p>'}
-      </div>
-      <div class="rapport-blok">
-        <h4>Population shifts</h4>
-        ${r.verschuivingen.slice(0, 7).map(m => `<p>· ${m}</p>`).join('') || '<p class="leeg">The sea stayed quiet.</p>'}
-      </div>
+      <div class="rapport-twee"><div>
+        <div class="rapport-blok">
+          <h4>Your species</h4>
+          <p>${r.speler}</p>
+        </div>
+        ${nieuw.length ? `<div class="rapport-blok nieuw"><h4>New this generation</h4>${nieuw.map(m => `<p>${m}</p>`).join('')}</div>` : ''}
+        ${zee}
+        <div class="rapport-blok">
+          <h4>Mutations in other species</h4>
+          ${r.mutaties.map(m => `<p>· ${m}</p>`).join('') || '<p class="leeg">None that stuck: nothing they tried fitted their sea better.</p>'}
+        </div>
+        <div class="rapport-blok">
+          <h4>Population shifts</h4>
+          ${r.verschuivingen.slice(0, 7).map(m => `<p>· ${m}</p>`).join('') || '<p class="leeg">The sea stayed quiet.</p>'}
+        </div>
+      </div><div>${reis}</div></div>
     `;
   }
 
   bevestig() {
     sfx.deel();
-    const layout = this.layout.map(({ id, q, r }) => ({ id, q, r }));
+    const v = this.spel.voortgang;
+    if (this.tipId && !v.tips.includes(this.tipId)) v.tips.push(this.tipId);
+    let multi = null;
+    if (this.multi) {
+      // ook een celtype dat nog nergens in het lichaam zit blijft bewaard: je werk raakt nooit weg
+      multi = {
+        types: this.multi.types.map(t => ({ kleur: t.kleur, layout: t.layout.map(({ id, q, r }) => ({ id, q, r })) })),
+        plan: this.multi.plan.map(c => ({ t: c.t, q: c.q, r: c.r })),
+      };
+    }
+    const layout = this._layout.map(({ id, q, r }) => ({ id, q, r }));
     this.sluit();
     this.onConfirm({
       layout,
       membraan: this.membraan,
       patchId: this.patchKeuze,
       tolerance: this.tolerance,
+      multi,
     });
   }
 
   // tolerantie naar de gekozen patch toe schuiven (kost MP)
   adaptToward() {
     if (this.mp < TOLERANCE.stepMP) { sfx.fout(); return; }
-    const patch = PATCHES[this.patchKeuze];
+    const patch = this.patch();
     const naar = (huidig, doel, stap) => {
       const d = doel - huidig;
       return huidig + Math.sign(d) * Math.min(Math.abs(d), stap);
@@ -616,6 +1174,20 @@ export class Editor {
     this.updateAlles();
     this.tekenKaart();
   }
+}
+
+// Glucoseverbruik in rust: de ATP-makers draaien maar zo hard als het onderhoud vraagt,
+// de zuinigste eerst (cell.js rekent dat uit).
+function glucoseRust(st) { return st.glucoseRust; }
+
+// 3 → "3", 6.54 → "6.5"
+function kort(v) { return Number.isInteger(v) ? String(v) : v.toFixed(1); }
+
+function hexPad(ctx, x, y, maat) {
+  const pts = hexCorners(x, y, maat);
+  ctx.beginPath();
+  pts.forEach(([px, py], i) => i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py));
+  ctx.closePath();
 }
 
 function zin(v, dec = 1) {
@@ -741,6 +1313,12 @@ function tekenGlyphOpCtx(ctx, org, x, y, s) {
         const a = TAU * i / 5;
         ctx.beginPath(); ctx.arc(Math.cos(a) * s * 0.34, Math.sin(a) * s * 0.34, s * 0.13, 0, TAU); ctx.fill();
       }
+      break;
+    case 'chemoreceptor':
+      ctx.strokeStyle = hexAlpha(k, 0.9); ctx.lineWidth = 1.8; ctx.lineCap = 'round';
+      for (let i = 1; i <= 2; i++) { ctx.beginPath(); ctx.arc(-s * 0.3, 0, s * 0.42 * i, -0.85, 0.85); ctx.stroke(); }
+      ctx.fillStyle = hexAlpha(k, 0.95);
+      ctx.beginPath(); ctx.arc(-s * 0.3, 0, s * 0.17, 0, TAU); ctx.fill();
       break;
     case 'lysosome':
       ctx.fillStyle = hexAlpha(k, 0.4);
