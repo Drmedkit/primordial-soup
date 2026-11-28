@@ -88,7 +88,7 @@ export function fitness(build, patch) {
     }
   }
   // jagers profiteren van drukte, betalen voor uitrusting
-  if (build.pilus) score += 5 * build.pilus;
+  if (build.pilus) score += 2; // één stekel helpt; een cel vol stekels levert niets extra op
   if (build.flagellum) score += 1.5 * build.flagellum;
   // onderhoud: elke hex kost
   score -= hexenVan(build) * 0.55;
@@ -172,6 +172,11 @@ function kandidaat(build, generatie) {
     else if (generatie >= 6 && hexenVan(b) >= 5) opties.push('nucleus');
     const id = pick(opties);
     b[id] = (b[id] || 0) + 1;
+    if (id === 'nucleus') {
+      // de grote sprong komt niet alleen: een kern loont pas mét de partner die hem betaalt
+      const partner = b.chromatophore ? 'chloroplast' : b.chemoSynthesizingProteins ? 'chemoplast' : 'mitochondrion';
+      b[partner] = (b[partner] || 0) + 1;
+    }
     return { type: 'erbij', id };
   };
   const eraf = () => {
