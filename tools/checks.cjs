@@ -49,6 +49,8 @@ const ok = (naam, cond, extra = '') => uit.push(`${cond ? 'OK  ' : 'FOUT'} ${naa
     s.layout = [{ id: 'cytoplasm', q: 0, r: 0 }, { id: 'cytoplasm', q: 1, r: 0 }, { id: 'cytoplasm', q: 0, r: 1 }, { id: 'metabolosome', q: -1, r: 0 }, { id: 'metabolosome', q: 1, r: -1 }];
     window.__oersoep.startGeneratie();
     const p = s.player;
+    // lege zee: geen wolk om in te drijven en geen buur die bijt, anders meet je iets anders
+    s.world.clouds = []; s.world.cells = [p];
     p.comp.glucose = p.stats.storage; p.comp.atp = p.stats.storage;
     const g0 = p.comp.glucose, t0 = s.eff.tijd;
     await new Promise(res => setTimeout(res, 6000));
