@@ -912,7 +912,15 @@ export function stepGeneration(state, playerInfo, planeet) {
 
   // nieuwe soorten: af en toe, en zeker als er te weinig over zijn
   const aantal = rivalen(state).length;
-  if (aantal < MIN_SOORTEN) soortvorming(state, ctx2, rapport, gen, true);
+  if (aantal === 0) {
+    // een lege zee blijft niet leeg: er spoelt altijd wel weer iets aan
+    const sp = pick(RIVAL_SPECIES);
+    const st = nieuweRivaal(sp);
+    st.naam = nieuweNaam(state); st.sinds = gen;
+    st.populaties[sp.thuis] = 60;
+    state['s' + (meta.volgnr++)] = st;
+    rapport.mutaties.unshift(`A new species, ${st.naam}, drifted into ${PATCHES[sp.thuis].naam} from beyond the map.`);
+  } else if (aantal < MIN_SOORTEN) soortvorming(state, ctx2, rapport, gen, true);
   else if (aantal < MAX_SOORTEN && gen >= 3 && Math.random() < 0.3) soortvorming(state, ctx2, rapport, gen);
 
   legVast(state, maakContext(state, planeet));
