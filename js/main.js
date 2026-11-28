@@ -275,9 +275,10 @@ function nieuwSpel(difficulty = STARTER_DIFFICULTY, opties = {}) {
   spel.membraan = 'single';
   spel.multi = null;
   spel.patchId = STARTER_PATCH;
-  spel.species = initSpeciesState();
-  spel.species.player.naam = spel.soortnaam;
   spel.planeet = nieuwePlaneet();
+  spel.species = initSpeciesState(spel.planeet);
+  spel.species.player.naam = spel.soortnaam;
+  spel.zee = {};
   spel.voortgang = nieuweVoortgang();
   if (opties.sandbox) spel.voortgang.sandbox = true;
   spel.rapport = null;
@@ -299,7 +300,7 @@ function laadSpel() {
       tolerance: data.tolerance || { temp: PATCHES[STARTER_PATCH].temp, pressure: PATCHES[STARTER_PATCH].pressure },
       unlocked: data.unlocked && data.unlocked.length ? data.unlocked : ['entropy'],
       layout: data.layout, membraan: data.membraan, patchId: data.patchId,
-      species: herstelSpecies(data.species), rapport: null,
+      species: herstelSpecies(data.species, data.planeet || null), rapport: null,
       multi: data.multi || null,
       // saves van vóór de uitbreiding: de zee begint vers, je houdt wat je al gebouwd had
       planeet: data.planeet || nieuwePlaneet(),
@@ -313,7 +314,7 @@ function laadSpel() {
 
 function bewaar() {
   localStorage.setItem(SAVE_KEY, JSON.stringify({
-    versie: 2,
+    versie: 3,
     generatie: spel.generatie, soortnaam: spel.soortnaam, difficulty: spel.difficulty,
     colonySize: spel.colonySize, tolerance: spel.tolerance, unlocked: spel.unlocked,
     layout: spel.layout, membraan: spel.membraan, patchId: spel.patchId, species: spel.species,
@@ -332,6 +333,8 @@ function startGeneratie() {
   spel.species.player.build = soortBuild(volBuild);
   spel.species.player.membraan = spel.membraan;
   spel.species.player.naam = spel.soortnaam;
+  spel.species.player.tolerance = { ...spel.tolerance };
+  bewaarZee(); // wat er vóór een dood in het water gebeurde telt nog mee voor deze generatie
   spel.player = new Cell(build, spel.membraan, rand(-200, 200), rand(-200, 200), {
     isPlayer: true, kleur: '#45ffc7', patch, layout: spel.layout, colonySize: spel.colonySize,
     tolerance: spel.tolerance, multi: spel.multi,
@@ -393,6 +396,18 @@ function onEditorBevestigd({ layout, membraan, patchId, tolerance, multi }) {
   startGeneratie();
 }
 
+// Wat er in het water aan rivalen doodging onthouden tot de generatie wordt doorgerekend.
+function bewaarZee() {
+  if (!spel.zee) spel.zee = {};
+  const w = spel.world;
+  if (!w || !w.zeeDoden) return;
+  for (const [id, z] of Object.entries(w.zeeDoden)) {
+    const t = spel.zee[id] || (spel.zee[id] = { speler: 0, ander: 0 });
+    t.speler += z.speler; t.ander += z.ander;
+  }
+  w.zeeDoden = {};
+}
+
 // ——— efficiëntie van de afgelopen generatie (0–2) ———
 function berekenEfficientie() {
   const e = spel.eff;
@@ -427,7 +442,11 @@ function celDeelt() {
   if (klap) klapOpPatch(spel.species, klap.pid, klap.factor);
   const groei = applyPlayerGrowth(spel.species, spel.patchId, eff, redenen, spel.planeet);
   spel.species.player.build = soortBuild(build);
-  spel.rapport = stepGeneration(spel.species, { patchId: spel.patchId, build }, spel.planeet);
+  bewaarZee();
+  let doden = 0;
+  for (const z of Object.values(spel.zee)) doden += z.speler;
+  spel.rapport = stepGeneration(spel.species, { patchId: spel.patchId, build, zee: spel.zee, doden }, spel.planeet);
+  spel.zee = {};
 
   const naam = PATCHES[spel.patchId].naam;
   const sterren = '★'.repeat(Math.round(eff)) + '☆'.repeat(2 - Math.round(eff));

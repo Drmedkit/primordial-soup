@@ -30,7 +30,7 @@ export const ZWEMTIPS = [
       ? 'You are big enough to swallow that cell. Hold the Engulf button and swim into it — it slows you and costs ATP, but it is a whole meal.'
       : 'You are big enough to swallow that cell. Hold SPACE and swim into it — it slows you and costs ATP, but it is a whole meal.' },
   { id: 'jager', als: c => c.om.jager,
-    tekst: 'Red spikes: that cell is a hunter. Its pilus punctures other cells — keep your distance.' },
+    tekst: 'That cell is a hunter: it goes after other cells with a spike or with poison. Swim away from it — a hunter that cannot catch you gives up after a while.' },
   { id: 'groter', als: c => c.om.groter && !c.om.jager,
     tekst: 'That cell is big enough to swallow you whole. Stay away from anything much bigger than you.' },
   { id: 'ijzer', als: c => c.om.ijzer && !c.b.rusticyanin,

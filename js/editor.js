@@ -2,7 +2,7 @@
 
 import { ORGANELLES, MEMBRANES, PATCHES, CONSTANTS, COMPOUNDS, PROCESSES, TOLERANCE } from './data.js';
 import { buildStats, bodyStats, tolerancePenalty, buildVan, specialisatie, lichaamBonussen, lichaamInfo, delingsKosten } from './cell.js';
-import { patchPopulaties, ecosysteemData } from './autoevo.js';
+import { patchPopulaties, ecosysteemData, nicheOverzicht, NICHES } from './autoevo.js';
 import { patchNu, EVENTS } from './planeet.js';
 import { isUnlocked, slotTekst, REIS } from './voortgang.js';
 import { editorTip } from './gids.js';
@@ -190,7 +190,7 @@ export class Editor {
 
   // ——— ecosysteem-overzicht: soorten × patches met trend en heersers ———
   vulEcosysteem() {
-    const { patchIds, soorten, heersers } = ecosysteemData(this.spel.species);
+    const { patchIds, soorten, heersers, fossielen } = ecosysteemData(this.spel.species);
     const pijl = (d) => d > 4 ? `<span class="eco-up">▲${d}</span>`
       : d < -4 ? `<span class="eco-down">▼${Math.abs(d)}</span>`
       : '<span class="eco-flat">·</span>';
@@ -210,7 +210,8 @@ export class Editor {
       return `<tr class="${sp.isPlayer ? 'eco-speler' : ''} ${sp.dood ? 'eco-uitgestorven' : ''}">
         <th class="eco-soort">
           <i style="background:${sp.kleur}"></i>
-          <span>${sp.naam}${sp.isPlayer ? ' <em>(you)</em>' : ''}</span>
+          <span>${sp.naam}${sp.isPlayer ? ' <em>(you)</em>' : ''}${sp.nieuw ? ' <em class="eco-nieuw">new</em>' : ''}</span>
+          <small class="eco-rol">${sp.rol}${sp.ouder ? ` · from ${sp.ouder}` : ''}</small>
         </th>
         ${cellen}
         <td class="eco-totaal"><b>${sp.totaal}</b></td>
@@ -219,13 +220,15 @@ export class Editor {
 
     document.getElementById('eco-inhoud').innerHTML = `
       <h3>The living sea</h3>
-      <p class="klein">Every species across every patch. Numbers are populations; ▲▼ show the change since last generation. ★ marks who rules each patch. Your species is highlighted — watch how your choices ripple through the ecosystem.</p>
+      <p class="klein">Every species across every patch, and what each one lives on. Numbers are populations; ▲▼ show the change since last generation. ★ marks who rules each patch. Species change with the sea: new ones split off where there is room, and one that finds no living anywhere dies out.</p>
       <div class="eco-tabel-wrap">
         <table class="eco-tabel">
           <thead><tr><th class="eco-hoek">Species ╲ Patch</th>${koppen}<th>Total</th></tr></thead>
           <tbody>${rijen}</tbody>
         </table>
-      </div>`;
+      </div>
+      ${fossielen.length ? `<div class="fossielen"><h4>Extinct</h4>${fossielen.map(f =>
+        `<span class="fossiel"><i style="background:${f.kleur}"></i>${f.naam} <small>${NICHES[f.rol] ? NICHES[f.rol].rol + ' · ' : ''}generation ${Math.max(1, f.van)}–${f.tot}</small></span>`).join('')}</div>` : ''}`;
   }
 
   // ——— bouwplan & statistieken ———
@@ -1043,6 +1046,7 @@ export class Editor {
         <span class="omg-balk"><i style="width:${Math.round(clamp(v, 0, 1) * 100)}%;background:${kleur}"></i></span>
       </div>`;
     const bewoners = patchPopulaties(this.spel.species, this.patchKeuze);
+    const niches = nicheOverzicht(this.spel.species, this.patchKeuze, this.spel.planeet);
     el.innerHTML = `
       <h3 style="color:${patch.accent}">${patch.naam} <small>· ${patch.diepte}</small></h3>
       <p>${patch.info}</p>
@@ -1065,8 +1069,15 @@ export class Editor {
       })()}
       <h4>Inhabitants</h4>
       ${bewoners.length === 0 ? '<p class="leeg">Uninhabited.</p>' : bewoners.map(b =>
-        `<div class="bewoner"><i style="background:${b.kleur}"></i><em>${b.naam}</em><span>${b.pop} ${b.gedrag === 'jager' ? '· hunter ⚔' : ''}</span></div>`
+        `<div class="bewoner"><i style="background:${b.kleur}"></i><em>${b.naam}</em><span>${NICHES[b.rol].rol}${b.rol === 'prooi' ? ' ⚔' : ''} · ${b.pop}</span></div>`
       ).join('')}
+      <h4>Who lives on what</h4>
+      ${niches.map(n => `
+        <div class="niche-rij">
+          <span class="niche-naam">${n.naam}</span>
+          <span class="niche-balk">${n.houders.map(h => `<i title="${h.naam}" style="width:${(h.deel * 100).toFixed(1)}%;background:${h.kleur}"></i>`).join('')}</span>
+          <small>${n.houders.length ? n.houders.slice(0, 2).map(h => `${h.naam} ${Math.round(h.deel * 100)}%`).join(' · ') : 'nobody yet'}${n.vrij > 0.3 ? ` · <b>${Math.round(n.vrij * 100)}% unused</b>` : ''}</small>
+        </div>`).join('')}
       ${this.patchKeuze !== this.spel.patchId ? `<p class="migratie">→ When you confirm, about a third of your species here migrates to ${patch.naam} — and you swim with them.</p>` : ''}
     `;
   }

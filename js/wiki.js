@@ -66,7 +66,11 @@ const MECHANICS = [
   { t: 'Environmental tolerance', b: 'Each patch has a temperature and pressure. Outside your comfort zone, upkeep rises sharply. Spend MP in the editor to adapt your tolerance toward a patch before you migrate there.' },
   { t: 'Day & night', b: 'Sunlight rises and falls over a cycle, so photosynthesis is strong at midday and useless at night. The deep sea is permanent night — only chemosynthesis and scavenging work there.' },
   { t: 'Patches & migration', b: 'The world is a map of six patches from sunlit tide pool to the volcanic vent. Each favours different strategies. Migrate between neighbours via the patch map when you divide: about a third of your population there travels with you, and the rest lives on where it was.' },
-  { t: 'Auto-evolution & population', b: 'Rival species try small changes every generation — gaining an organelle, losing one, swapping one — and keep only what fits their sea better. Their populations rise and fall with that fit, and a species that dies out makes room for a new one splitting off. Your own species is in the same model: your design sets how much of a patch you can hold, your swimming how fast you get there.' },
+  { t: 'Niches: who lives on what', b: 'Every sea offers a few ways to make a living: grazing free glucose, living on sunlight, on sulfide, on iron, or on other cells. Each of those is a niche, and each can feed only so many cells. The sea decides how big they are — glucose runs out, an ice age halves the light, an eruption fills the deep with sulfide. Species that do the same job share that niche, and the one that does it best takes most of it. The Map shows, for every sea, who holds which niche and how much of it is still unused. An unused niche is an opening — for a rival, or for you.' },
+  { t: 'How the other species evolve', b: 'Each generation a rival species gets 100 mutation points, like you. It tries what it could do with them — grow an organelle, lose one, trade one, change its skin, change how it behaves — and keeps only the change that lets more of its cells live in the seas where it is. So they follow the sea: when glucose runs out grazers turn to sunlight or to hunting; under the ice light-eaters shrink; where hunters swim, prey grows armour, speed or poison. A mutant that finds a living its parent does not use becomes a new species. A species with no living left anywhere goes extinct, and stays in the Ecosystem tab as a fossil.' },
+  { t: 'Behaviour evolves too', b: 'How a species acts is inherited, like its organelles. Three traits: boldness (does it go after other cells?), wariness (how early does it flee from something that can kill it?) and restlessness (does it roam or drift?). A sun-eater in a shell can afford to drift; a hunter has to swim. Watch a species for a while and you can read its traits from how it moves.' },
+  { t: 'The water counts', b: 'A population is not just a number. Every rival you kill in the water — with a spike, with poison, or by swallowing it — is taken from that species in this sea, and the report says so. Hunt one kind hard enough and you can drive it out of your sea. Hunt at all and prey species start adapting to you.' },
+  { t: 'Your own population', b: 'Your species is in the same model: your design sets how much of each niche in a sea you can hold, your swimming how fast you get there. If the report says this design can hold about so many cells here, the way up is a design that fits one of this sea\u2019s niches better — or a sea with an opening.' },
 ];
 
 const CATS = ['Organelles', 'Membranes', 'Compounds', 'Mechanics', 'Patches', 'Lessons'];
@@ -535,10 +539,11 @@ function selectiePagina() {
 
     <section class="ent-sec">
       <h3>3 · You’ve been watching this all along</h3>
-      <p>This <em>is</em> the game. Every generation, rival species are scored on how well they fit each patch,
-      and their populations rise or fall — exactly the bars above, but with whole species. Your own choices in
-      the editor are the variation; surviving and dividing is the selection. The <b>Ecosystem</b> tab is this
-      same graph for the living world.</p>
+      <p>This <em>is</em> the game. Every generation each rival species tries a few changes and keeps the one
+      that lets more of its cells live in its sea — exactly the bars above, but with whole species. When the sea
+      changes, what "fits" changes with it, and you can watch them follow. Your own choices in the editor are
+      the variation; surviving and dividing is the selection. The <b>Ecosystem</b> tab is this same graph for
+      the living world, and the <b>Map</b> shows which niche each species lives on.</p>
     </section>
   </div>`;
 }
