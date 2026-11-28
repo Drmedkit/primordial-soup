@@ -87,7 +87,7 @@ node tools/playthrough.cjs scientist 4   # a bot plays the whole journey at 4× 
 ```
 
 - `checks.cjs` tests the rules a playthrough does not reliably hit: endosymbiosis, glucose and oxygen over 22 generations, the ice age, the rival model (niches follow the sea, grazers adapt when glucose runs out, extinction and new species, kills in the water, hunting and fleeing), migration, what happens at extinction per difficulty, a save from an older version, the sandbox link, and that the editor's glucose prediction matches what the cell really burns.
-- `playthrough.cjs` plays honestly: only unlocked organelles, everything paid for in mutation points, steering with the keyboard. Only the clock runs faster. On Scientist it completes the journey in 8 generations and about 20 minutes of game time. On Survivor the same greedy strategy starves when it builds a nucleus too early — that difficulty needs a food supply first.
+- `playthrough.cjs` plays honestly: only unlocked organelles, everything paid for in mutation points, steering with the keyboard. Only the clock runs faster. On Scientist it completes the journey in 8 generations and about 22 minutes of game time. On Survivor the same greedy strategy starves when it builds a nucleus too early — that difficulty needs a food supply first.
 
 ## Where the model simplifies
 
