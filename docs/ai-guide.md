@@ -73,7 +73,7 @@ After step 8 the game continues for as long as the player likes.
 - **Endosymbiosis.** Mitochondria and chloroplasts were once free-living bacteria. *In game:* engulf the same species three times with a nucleus and one survives inside you.
 - **Size & energy.** Volume grows faster than surface, so a big cell struggles to feed its insides.
 - **Membranes & walls.** Protection costs speed and absorption, and a walled cell cannot engulf.
-- **Natural selection, niches & extinction.** Rivals try mutations and keep what fits; species die out and new ones split off. "Fittest" means best matched to this sea, not strongest.
+- **Natural selection, niches & extinction.** Each sea offers a few livings (free glucose, sunlight, sulfide, iron, other cells), each feeding only so many cells. Rivals try mutations and keep what lets more of them live there, so they follow the sea; a mutant that finds an unused living becomes a new species, and one with no living left goes extinct. "Fittest" means best matched to this sea, not strongest. *In game:* the Map shows who holds which niche; the report says why each species changed, grew or shrank.
 - **Adaptation & tolerance.** Outside a comfort window, upkeep rises.
 - **Multicellularity and division of labour.** Cells that stay together can specialise; specialists outperform all-rounders but depend on each other. Every body still has to pass through a single cell.
 - **A changing planet.** Resources run out, the atmosphere changes, ice ages and impacts happen — and life adapts or disappears.
@@ -98,6 +98,8 @@ After step 8 the game continues for as long as the player likes.
 - **"My body's first cell dies."** → "Every life starts as cell 1, alone. Can that cell type feed itself? Which type should be first?"
 - **"My specialisation is too low."** → "Open one cell type. How many different jobs is it doing? What happens to the number if it does only one?"
 - **"A species I was beating went extinct / boomed."** → "Did the cells change, or did what this patch rewards change?"
+- **"Everything here is hunting me now."** → "What did those species eat before? Look at the glucose meter. What could you grow that makes you a bad meal?"
+- **"My population won't grow."** → "Open the Map. Which niche in this sea is still unused — and what would your cell need to live on it?"
 
 ## What NOT to do
 

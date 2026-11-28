@@ -1364,3 +1364,19 @@ body:has(#editor.open) #lesson-toast.zichtbaar { transform: translateX(-50%) tra
   .rooster-kolom { height: 50vh; min-height: 0; }
   .palet-kolom { max-height: none; overflow: visible; }
 }
+
+/* — niches: wie leeft waarvan — */
+.eco-soort .eco-rol { display: block; margin: 2px 0 0 17px; font-size: 10px; font-weight: 400; color: var(--inkt-zacht); font-family: var(--font-mono); letter-spacing: 0.02em; }
+.eco-soort em.eco-nieuw { color: var(--warm); font-style: normal; font-family: var(--font-mono); font-size: 10px; }
+.fossielen { margin-top: 16px; }
+.fossielen h4 { font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--inkt-zacht); margin-bottom: 8px; font-weight: 500; }
+.fossiel { display: inline-flex; align-items: baseline; gap: 6px; margin: 0 18px 6px 0; font-size: 12px; color: var(--inkt-zacht); text-decoration: line-through; text-decoration-color: rgba(216, 242, 232, 0.25); }
+.fossiel i { width: 8px; height: 8px; border-radius: 50%; opacity: 0.5; align-self: center; }
+.fossiel small { font-family: var(--font-mono); font-size: 10px; opacity: 0.75; text-decoration: none; display: inline-block; }
+.niche-rij { display: grid; grid-template-columns: 78px 1fr; column-gap: 8px; align-items: center; margin: 7px 0; font-size: 11px; }
+.niche-naam { color: var(--inkt); }
+.niche-balk { display: flex; height: 7px; border-radius: 4px; overflow: hidden; background: rgba(216, 242, 232, 0.08); }
+.niche-balk i { display: block; height: 100%; }
+.niche-balk i + i { margin-left: 1px; }
+.niche-rij small { grid-column: 2; color: var(--inkt-zacht); font-size: 10px; line-height: 1.4; margin-top: 2px; }
+.niche-rij small b { color: var(--warm); font-weight: 500; }

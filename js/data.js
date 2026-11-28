@@ -312,27 +312,35 @@ export const PATCHES = {
   },
 };
 
-// Rival species — auto-evo mutates these over the course of the game
+// Rival species — the five that live in the young sea. Auto-evo (autoevo.js) lets them
+// change, split and die out; later species get their own entries in the species state.
+//   gedrag: agressie (jaagt het?), angst (hoe vroeg vlucht het?), activiteit (zwerven of drijven), elk 0–1
+//   thuis:  de zee waar het aan temperatuur en druk gewend is
 export const RIVAL_SPECIES = [
   {
     id: 'glucivorus', naam: 'Glucivorus simplex', kleur: '#6bbfa8',
-    build: { cytoplasm: 4 }, membraan: 'single', gedrag: 'grazer',
+    build: { cytoplasm: 4 }, membraan: 'single', thuis: 'getijdenpoel',
+    gedrag: { agressie: 0.1, angst: 0.5, activiteit: 0.6 },
   },
   {
     id: 'fotofiel', naam: 'Photophila tenera', kleur: '#8fd46a',
-    build: { cytoplasm: 2, chromatophore: 2 }, membraan: 'single', gedrag: 'drijver',
+    build: { cytoplasm: 2, chromatophore: 2 }, membraan: 'single', thuis: 'kustwater',
+    gedrag: { agressie: 0, angst: 0.6, activiteit: 0.15 },
   },
   {
     id: 'sulfurix', naam: 'Sulfurix ardens', kleur: '#cfe05a',
-    build: { cytoplasm: 2, chemoSynthesizingProteins: 2 }, membraan: 'double', gedrag: 'grazer',
+    build: { cytoplasm: 2, chemoSynthesizingProteins: 2 }, membraan: 'double', thuis: 'bron',
+    gedrag: { agressie: 0.1, angst: 0.4, activiteit: 0.3 },
   },
   {
     id: 'ferrugo', naam: 'Ferrugo vorax', kleur: '#e0935c',
-    build: { cytoplasm: 2, rusticyanin: 2 }, membraan: 'chitin', gedrag: 'grazer',
+    build: { cytoplasm: 2, rusticyanin: 2 }, membraan: 'chitin', thuis: 'diepzee',
+    gedrag: { agressie: 0.15, angst: 0.3, activiteit: 0.5 },
   },
   {
     id: 'predax', naam: 'Predax velox', kleur: '#e06a8a',
-    build: { cytoplasm: 3, flagellum: 2, pilus: 1, metabolosome: 1 }, membraan: 'double', gedrag: 'jager',
+    build: { cytoplasm: 3, flagellum: 2, pilus: 1, metabolosome: 2 }, membraan: 'double', thuis: 'kustwater',
+    gedrag: { agressie: 0.85, angst: 0.1, activiteit: 0.9 },
   },
 ];
 
@@ -347,17 +355,17 @@ export const STARTER_PATCH = 'getijdenpoel';
 export const DIFFICULTY = {
   explorer: {
     naam: 'Explorer', tagline: 'Plenty of food, gentle upkeep. Relaxed exploring.',
-    cloudDensity: 10, cloudMin: 1.0, cloudMax: 1.8, upkeep: 0.8, absorb: 0.65, predators: 0.7, redding: true,
+    cloudDensity: 10, cloudMin: 1.0, cloudMax: 1.8, upkeep: 0.8, absorb: 0.65, predators: 0.7, redding: true, jagers: 1,
     glucoseDecay: 0.95, glucoseFloor: 0.45, events: 0.6,
   },
   scientist: {
     naam: 'Scientist', tagline: 'A balanced sea. Your choices in the editor matter.',
-    cloudDensity: 7, cloudMin: 0.7, cloudMax: 1.3, upkeep: 1.0, absorb: 0.5, predators: 1.0, redding: true,
+    cloudDensity: 7, cloudMin: 0.7, cloudMax: 1.3, upkeep: 1.0, absorb: 0.5, predators: 1.0, redding: true, jagers: 2,
     glucoseDecay: 0.91, glucoseFloor: 0.3, events: 1.0,
   },
   survivor: {
     naam: 'Survivor', tagline: 'Scarce resources, heavy upkeep, more predators.',
-    cloudDensity: 4, cloudMin: 0.5, cloudMax: 1.0, upkeep: 1.35, absorb: 0.4, predators: 1.4, redding: false,
+    cloudDensity: 4, cloudMin: 0.5, cloudMax: 1.0, upkeep: 1.35, absorb: 0.4, predators: 1.4, redding: false, jagers: 3,
     glucoseDecay: 0.87, glucoseFloor: 0.2, events: 1.3,
   },
 };

@@ -3,7 +3,8 @@
 // verschijnen in de ring vóór je (net buiten beeld), wat achterblijft
 // wordt opgeruimd. Dichtheid is per scherm, niet per wereld.
 
-import { COMPOUNDS, CONSTANTS, RIVAL_SPECIES, DIFFICULTY, STARTER_DIFFICULTY } from './data.js';
+import { COMPOUNDS, CONSTANTS, DIFFICULTY, STARTER_DIFFICULTY } from './data.js';
+import { rivalen } from './autoevo.js';
 import { Cell } from './cell.js';
 import { cloudSprites } from './sprites.js';
 import { TAU, clamp, rand, dist, hexAlpha, wobble } from './util.js';
@@ -15,6 +16,7 @@ const DESPAWN_R = 1900;     // daarbuiten wordt opgeruimd
 const SPAWN_MIN = 1000;     // nieuwe spawns net buiten beeld
 const CLOUD_MIN_DIST = 240; // minimale afstand tussen wolken van dezelfde stof
 const SNOW_TILE = 2600;     // herhaaltegel voor marine snow
+const MAX_AI = 34;          // zoveel rivalen tegelijk in de bubbel, hoeveel soorten er ook zijn
 
 export class World {
   constructor(patchId, patch, speciesState, player, diffId = STARTER_DIFFICULTY) {
@@ -37,6 +39,8 @@ export class World {
     this.spelerBouwstof = 0; // opgenomen ammoniak + fosfaat (voor de uitleg)
     this.spelerIjzer = 0;    // door speler opgenomen ijzer (voor het vrijspelen van rusticyanine)
     this.spelerProoien = []; // net opgeslokt: [{ species, build }] — main.js leest dit uit
+    this.zeeDoden = {};      // wie er in het water doodging en door wie: { soort: { speler, ander } } — telt mee in de populatie
+    this.spelerDoden = 0;    // door de speler gedode cellen (stekel, gif, opslokken)
     this.mergeTimer = 0;
     this.topupTimer = 0;
     this.aiSpawnTimer = 0;
@@ -56,9 +60,11 @@ export class World {
       const n = Math.round(rijkdom * this.diff.cloudDensity);
       for (let i = 0; i < n; i++) this.spawnCloud(comp, true);
     }
-    for (const sp of RIVAL_SPECIES) {
+    for (const sp of rivalen(this.speciesState)) {
       const n = this.doelAantal(sp);
-      for (let i = 0; i < n; i++) this.spawnAI(sp, rand(420, LIVE_R * 0.95));
+      // wie jaagt begint ver weg: een nieuw leven start niet met een stekel in je rug
+      const dichtbij = sp.st.gedrag.agressie > 0.35 ? 850 : 420;
+      for (let i = 0; i < n; i++) this.spawnAI(sp, rand(dichtbij, LIVE_R * 0.95));
     }
     // ijzerbrokken in ijzerrijke patches (vooral bron/diepzee — voedsel in het donker)
     this.chunkDoel = Math.round((patch.clouds.iron || 0) * 9);
@@ -78,9 +84,13 @@ export class World {
     });
   }
 
+  // Hoeveel cellen van deze soort zwemmen er rond? Naar populatie, met een plafond voor het geheel.
   doelAantal(sp) {
-    const pop = this.speciesState[sp.id]?.populaties?.[this.patchId] || 0;
-    return clamp(Math.round((pop / 30) * this.diff.predators), 0, 9);
+    const wil = s => clamp(Math.round(((s.st.populaties[this.patchId] || 0) / 30) * this.diff.predators), 0, 9);
+    let totaal = 0;
+    for (const s of rivalen(this.speciesState)) totaal += wil(s);
+    const n = wil(sp);
+    return totaal > MAX_AI ? Math.max(n > 0 ? 1 : 0, Math.round(n * MAX_AI / totaal)) : n;
   }
 
   spawnCloud(comp, overal = false) {
@@ -105,13 +115,13 @@ export class World {
   }
 
   spawnAI(sp, afstand = null) {
-    const st = this.speciesState[sp.id];
+    const st = sp.st;
     const a = rand(0, TAU);
     const d = afstand ?? rand(SPAWN_MIN, LIVE_R * 0.95);
-    const cell = new Cell(st?.build || sp.build, st?.membraan || sp.membraan,
+    const cell = new Cell(st.build, st.membraan,
       this.player.x + Math.cos(a) * d, this.player.y + Math.sin(a) * d, {
-        species: sp.id, kleur: st?.kleur || sp.kleur, gedrag: sp.gedrag, patch: this.patch,
-        colonySize: 1 + Math.min(3, (st?.build || sp.build).bindingAgent || 0),
+        species: sp.id, kleur: st.kleur, gedrag: st.gedrag, patch: this.patch, tolerance: st.tolerance,
+        colonySize: 1 + Math.min(3, st.build.bindingAgent || 0),
       });
     cell.comp.atp = cell.stats.storage;
     cell.comp.glucose = cell.stats.storage;
@@ -237,6 +247,7 @@ export class World {
         if (eigen && eigen === p.owner) continue;
         if (dist(cell.x, cell.y, p.x, p.y) > p.r + cell.stats.radius * 0.5) continue;
         const dmg = CONSTANTS.TOXIN_DAMAGE * p.strength * dt / (cell.stats.mem.toxine || 1);
+        cell.dader = p.owner;
         cell.takeDamage(dmg, 'toxine');
       }
     }
@@ -255,8 +266,8 @@ export class World {
           const nx = (b.x - a.x) / (dd || 1), ny = (b.y - a.y) / (dd || 1);
           a.x -= nx * overlap * 0.3; a.y -= ny * overlap * 0.3;
           b.x += nx * overlap * 0.3; b.y += ny * overlap * 0.3;
-          if (a.stats.pili > 0) b.takeDamage(11 * a.stats.pili * dt, 'pilus');
-          if (b.stats.pili > 0) a.takeDamage(11 * b.stats.pili * dt, 'pilus');
+          if (a.stats.pili > 0) { b.dader = a.isPlayer ? 'player' : a.species; b.takeDamage(11 * a.stats.pili * dt, 'pilus'); }
+          if (b.stats.pili > 0) { a.dader = b.isPlayer ? 'player' : b.species; a.takeDamage(11 * b.stats.pili * dt, 'pilus'); }
           this.tryEngulf(a, b, dt);
           this.tryEngulf(b, a, dt);
         }
@@ -267,6 +278,11 @@ export class World {
     for (const cell of this.cells) {
       if (cell.dood && !cell.opgeruimd && !cell.isPlayer) {
         cell.opgeruimd = true;
+        // gedood door een andere cel (niet verhongerd): dat gaat van de populatie af
+        if (cell.species && cell.dader && cell.doodsoorzaak !== 'honger') {
+          const z = this.zeeDoden[cell.species] || (this.zeeDoden[cell.species] = { speler: 0, ander: 0 });
+          if (cell.dader === 'player') { z.speler++; this.spelerDoden++; } else z.ander++;
+        }
         const basis = { x: cell.x, y: cell.y, seed: Math.random() * 10 };
         this.clouds.push({ comp: 'glucose', ...basis, amount: 0.8, r: 70, variant: (Math.random() * 4) | 0 });
         this.clouds.push({ comp: 'ammonia', ...basis, x: cell.x + 26, amount: 0.6, r: 60, variant: (Math.random() * 4) | 0 });
@@ -281,7 +297,7 @@ export class World {
     // AI-soorten op sterkte houden (max één spawn per 1,2 s)
     this.aiSpawnTimer += dt;
     if (this.aiSpawnTimer > 1.2) {
-      for (const sp of RIVAL_SPECIES) {
+      for (const sp of rivalen(this.speciesState)) {
         const nu = this.cells.filter(c => c.species === sp.id && !c.dood).length;
         if (nu < this.doelAantal(sp)) {
           this.spawnAI(sp);
@@ -315,6 +331,7 @@ export class World {
     if (groot.isPlayer && !groot.engulfing) return; // speler moet actief opslokken (AI blijft automatisch)
     klein.engulfProgress = (klein.engulfProgress || 0) + dt;
     if (klein.engulfProgress > 1.6) {
+      klein.dader = groot.isPlayer ? 'player' : groot.species;
       klein.takeDamage(9999, 'opgeslokt');
       if (groot.isPlayer) {
         this.spelerEngulfs++;
@@ -330,43 +347,99 @@ export class World {
     }
   }
 
+  kanSlokken(groot, klein) {
+    return groot.stats.mem.fysiek <= 1.05 && groot.stats.hexCount >= klein.stats.hexCount * CONSTANTS.ENGULF_SIZE_RATIO;
+  }
+
+  // Kan a deze b kwaad doen? Daar vlucht b voor.
+  bedreigt(a, b) {
+    if (this.kanSlokken(a, b)) return true;
+    if (a.stats.pili > 0 && a.stats.hexCount >= b.stats.hexCount * 0.8) return true;
+    return !a.isPlayer && this.heeftGif(a) && a.gedrag.agressie > 0.5;
+  }
+
+  // Kan a deze b aan? Daar jaagt a op.
+  kanAan(a, b) {
+    if (this.kanSlokken(a, b)) return true;
+    if (a.stats.pili > 0 && b.stats.hexCount <= a.stats.hexCount * 1.3 && !(b.stats.pili > a.stats.pili)) return true;
+    return this.heeftGif(a) && (a.comp.toxin || 0) >= CONSTANTS.TOXIN_RELEASE_COST && b.stats.hexCount <= a.stats.hexCount * 2;
+  }
+
+  // Mag deze cel nu achter de speler aan? Jagers jagen op alles, maar niet met z'n allen op jou:
+  // hooguit een paar tegelijk (per moeilijkheid), niet in de eerste seconden van een leven, en
+  // wie je een tijd heeft opgejaagd zonder je te krijgen geeft het even op.
+  magOpSpeler(cell) {
+    if (this.t < 8) return false;
+    if (cell.moe > 0) return false;
+    if (cell.opSpeler) return true;
+    let n = 0;
+    for (const c of this.cells) if (c.opSpeler && !c.dood) n++;
+    return n < (this.diff.jagers || 2);
+  }
+
+  // Het gedrag van een soort is een eigenschap die mee-evolueert (autoevo.js):
+  //   agressie   — gaat hij achter andere cellen aan, en van hoe ver?
+  //   angst      — van hoe ver vlucht hij voor wat hem kan doden?
+  //   activiteit — zwerft hij rond of drijft hij en spaart hij energie?
   aiSteer(cell, dt) {
     cell.wanderT += dt;
-    let tx = 0, ty = 0, urgent = false;
+    const g = cell.gedrag;
+    let tx = 0, ty = 0, bezig = false;
+    if (cell.moe > 0) cell.moe -= dt;
+    let jaagtOpSpeler = false;
 
-    if (cell.gedrag === 'jager') {
-      let doel = null, beste = 520;
-      for (const ander of this.cells) {
-        if (ander === cell || ander.dood) continue;
-        if (ander.species === cell.species) continue;
-        if (ander.stats.hexCount > cell.stats.hexCount * 1.2) continue;
-        const d = dist(cell.x, cell.y, ander.x, ander.y);
-        if (d < beste) { beste = d; doel = ander; }
-      }
-      if (doel) { tx = doel.x - cell.x; ty = doel.y - cell.y; urgent = true; }
-    }
-
-    if (!urgent) {
-      if (cell.comp.glucose < cell.stats.storage * 0.4) {
-        let doel = null, beste = 700;
-        for (const c of this.clouds) {
-          if (c.comp !== 'glucose' && c.comp !== 'iron') continue;
-          const d = dist(cell.x, cell.y, c.x, c.y);
-          if (d < beste) { beste = d; doel = c; }
-        }
-        if (doel) { tx = doel.x - cell.x; ty = doel.y - cell.y; }
-      }
-      if (tx === 0 && ty === 0) {
-        tx = Math.cos(cell.wanderT * 0.35 + cell.seed * 9);
-        ty = Math.sin(cell.wanderT * 0.28 + cell.seed * 7);
-      }
-    }
-
+    // 1 · gevaar: weg van de dichtstbijzijnde cel die hem kan doden
+    const vluchtR = 110 + 170 * g.angst;
+    let gevaar = null, gd = vluchtR;
     for (const ander of this.cells) {
       if (ander === cell || ander.dood || ander.species === cell.species) continue;
-      if (ander.stats.pili > 0 && ander.stats.hexCount >= cell.stats.hexCount) {
+      const d = dist(cell.x, cell.y, ander.x, ander.y) - ander.stats.radius;
+      if (d < gd && this.bedreigt(ander, cell)) { gd = d; gevaar = ander; }
+    }
+    if (gevaar && g.angst >= g.agressie * 0.6) {
+      tx = cell.x - gevaar.x; ty = cell.y - gevaar.y; bezig = true;
+    }
+
+    // 2 · jacht: naar de dichtstbijzijnde cel die hij aankan
+    if (!bezig && g.agressie > 0.35) {
+      const bereik = 240 + 330 * g.agressie;
+      let doel = null, beste = bereik;
+      for (const ander of this.cells) {
+        if (ander === cell || ander.dood || ander.species === cell.species) continue;
+        if (ander.isPlayer && !this.magOpSpeler(cell)) continue;
         const d = dist(cell.x, cell.y, ander.x, ander.y);
-        if (d < 200) { tx = cell.x - ander.x; ty = cell.y - ander.y; break; }
+        if (d < beste && this.kanAan(cell, ander)) { beste = d; doel = ander; }
+      }
+      if (doel) {
+        tx = doel.x - cell.x; ty = doel.y - cell.y; bezig = true;
+        if (doel.isPlayer) {
+          jaagtOpSpeler = true;
+          cell.jaagT = (cell.jaagT || 0) + dt;
+          if (cell.jaagT > 7) { cell.moe = 10; cell.jaagT = 0; } // opgejaagd en niet gekregen: even genoeg
+        }
+      }
+    }
+    cell.opSpeler = jaagtOpSpeler;
+    if (!jaagtOpSpeler && cell.jaagT > 0) cell.jaagT = Math.max(0, cell.jaagT - dt * 0.5);
+
+    // 3 · honger: naar voedsel dat hij kan gebruiken
+    if (!bezig && cell.comp.glucose < cell.stats.storage * (0.25 + 0.3 * g.activiteit)) {
+      const eetIjzer = !!cell.build.rusticyanin;
+      let doel = null, beste = 500 + 400 * g.activiteit;
+      for (const c of this.clouds) {
+        if (c.comp !== 'glucose' && !(eetIjzer && c.comp === 'iron')) continue;
+        const d = dist(cell.x, cell.y, c.x, c.y);
+        if (d < beste) { beste = d; doel = c; }
+      }
+      if (doel) { tx = doel.x - cell.x; ty = doel.y - cell.y; bezig = true; }
+    }
+
+    // 4 · niets te doen: zwerven, of drijven als de soort daar de aard naar heeft
+    if (!bezig) {
+      const zin = 0.5 + 0.5 * Math.sin(cell.wanderT * 0.23 + cell.seed * 40);
+      if (zin < g.activiteit * 1.25) {
+        tx = Math.cos(cell.wanderT * 0.35 + cell.seed * 9);
+        ty = Math.sin(cell.wanderT * 0.28 + cell.seed * 7);
       }
     }
 
@@ -377,6 +450,9 @@ export class World {
       for (const ander of this.cells) {
         if (ander === cell || ander.dood || ander.species === cell.species) continue;
         if (dist(cell.x, cell.y, ander.x, ander.y) < 175) {
+          // een jager spuit op wat hij aankan; de rest alleen op wat hem bedreigt
+          const jaagt = g.agressie > 0.4 && this.kanAan(cell, ander) && !(ander.isPlayer && !this.magOpSpeler(cell));
+          if (!jaagt && !this.bedreigt(ander, cell)) continue;
           // richten op het doel en uitstoten
           cell.angle = Math.atan2(ander.y - cell.y, ander.x - cell.x);
           this.releaseToxin(cell);
@@ -515,7 +591,7 @@ export class World {
       const d = dist(p.x, p.y, c.x, c.y);
       if (d > 320) continue;
       if (p.stats.hexCount >= c.stats.hexCount * CONSTANTS.ENGULF_SIZE_RATIO && p.stats.mem.fysiek <= 1.05) uit.prooi = true;
-      if (c.stats.pili > 0) uit.jager = true;
+      if (c.gedrag.agressie > 0.35 && (c.stats.pili > 0 || this.heeftGif(c))) uit.jager = true;
       if (c.stats.hexCount >= p.stats.hexCount * CONSTANTS.ENGULF_SIZE_RATIO && c.stats.mem.fysiek <= 1.05) uit.groter = true;
     }
     for (const k of this.chunks) if (dist(p.x, p.y, k.x, k.y) < 380) uit.ijzer = true;

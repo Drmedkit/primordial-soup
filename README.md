@@ -26,7 +26,7 @@ After that the game goes on for as long as you like.
 - **Energy balance.** Every hex costs ATP every second (osmoregulation); swimming costs extra. The editor predicts the balance for the patch you are in — hypothesis up front, result in the sea.
 - **Earning organelles.** Locked organelles say what to do to unlock them: soak up iron to learn to eat it, make 20 ATP/s before you can afford a nucleus, live two generations with two chromatophores before one becomes a chloroplast. With a nucleus, engulfing the same kind of cell three times captures one as an organelle.
 - **A sea that changes.** Free glucose slowly runs out, so grazing stops working. Oxygen builds up from photosynthesis, so respiration keeps getting stronger. Now and then there is an ice age, a meteorite or a volcanic eruption.
-- **Real selection.** Rival species try mutations every generation and keep only what fits their sea better. Your own population depends on how well your design fits the patch.
+- **Niches and real selection.** Every sea offers a few ways to make a living — free glucose, sunlight, sulfide, iron, other cells — and each can feed only so many. Rival species get 100 mutation points a generation, like you, and keep only the change that lets more of their cells live where they are. So they follow the sea: grazers turn to sunlight or to hunting when glucose runs out, prey grows armour where hunters swim. A mutant that finds an unused living becomes a new species; one with no living left goes extinct. Their behaviour (boldness, wariness, restlessness) evolves too, and what you kill in the water comes off their population.
 - **Bodies.** A multicellular species has cell types and a body plan. A cell with one job works up to 50% harder, and cells next to their own kind gain a little more. Every life still starts as a single cell that has to survive alone.
 - **A Codex** with every organelle, membrane, compound, patch and mechanic, plus seven interactive lessons (entropy, natural selection, size and energy, endosymbiosis, photosynthesis, division of labour, the oxygen revolution) that unlock as you play.
 
@@ -67,7 +67,7 @@ Plain ES modules in `js/`. Comments are in Dutch.
 | `cell.js` | Cell and body model: stats, metabolism, growth, drawing |
 | `world.js` | The sea around the player: clouds, rival cells, engulfing, toxins |
 | `planeet.js` | The planet: glucose decline, oxygen rise, events |
-| `autoevo.js` | Population model and rival mutations |
+| `autoevo.js` | Niches, populations, directed mutations, new species and extinction (after Thrive's auto-evo) |
 | `voortgang.js` | Unlock conditions, endosymbiosis, the journey |
 | `gids.js` | Tutorial tips that react to what happens |
 | `editor.js` | Cell editor, cell types, body plan, patch map, report |
@@ -86,7 +86,7 @@ node tools/checks.cjs                    # rule checks
 node tools/playthrough.cjs scientist 4   # a bot plays the whole journey at 4× speed
 ```
 
-- `checks.cjs` tests the rules a playthrough does not reliably hit: endosymbiosis, glucose and oxygen over 22 generations, the ice age, speciation after an extinction, migration, what happens at extinction per difficulty, the sandbox link, and that the editor's glucose prediction matches what the cell really burns.
+- `checks.cjs` tests the rules a playthrough does not reliably hit: endosymbiosis, glucose and oxygen over 22 generations, the ice age, the rival model (niches follow the sea, grazers adapt when glucose runs out, extinction and new species, kills in the water, hunting and fleeing), migration, what happens at extinction per difficulty, a save from an older version, the sandbox link, and that the editor's glucose prediction matches what the cell really burns.
 - `playthrough.cjs` plays honestly: only unlocked organelles, everything paid for in mutation points, steering with the keyboard. Only the clock runs faster. On Scientist it completes the journey in 8 generations and about 20 minutes of game time. On Survivor the same greedy strategy starves when it builds a nucleus too early — that difficulty needs a food supply first.
 
 ## Where the model simplifies
@@ -104,7 +104,7 @@ The game is a teaching model, and it says so in its Codex. The main simplificati
 
 The game rules and balance values — organelle costs in mutation points, the metabolic processes (for example respiration: 1 O₂ + 0.1 glucose → 70 ATP), membrane statistics, core constants and the thresholds for multicellular life — are taken from the Thrive source code:
 `simulation_parameters/microbe_stage/*.json` and `simulation_parameters/Constants.cs` of
-[github.com/Revolutionary-Games/Thrive](https://github.com/Revolutionary-Games/Thrive) (GPL-3.0). Several ideas follow Thrive's design too: organelle unlock conditions, glucose decline, endosymbiosis, tutorials tied to game moments, cell specialisation and the body plan editor.
+[github.com/Revolutionary-Games/Thrive](https://github.com/Revolutionary-Games/Thrive) (GPL-3.0). Several ideas follow Thrive's design too: organelle unlock conditions, glucose decline, endosymbiosis, tutorials tied to game moments, cell specialisation, the body plan editor, and auto-evo built on niches with selection pressures and directed mutations (`doc/auto_evo.md`).
 
 Primordial Soup is an independent, simplified 2D game. No code and no assets were taken from Thrive: all graphics are procedural (canvas) and all audio is synthetic (WebAudio).
 

@@ -251,7 +251,7 @@ export class Cell {
     this.isPlayer = !!opts.isPlayer;
     this.species = opts.species || null;
     this.kleur = opts.kleur || '#7fd4c0';
-    this.gedrag = opts.gedrag || 'grazer';
+    this.gedrag = opts.gedrag || { agressie: 0.1, angst: 0.4, activiteit: 0.5 }; // eigenschappen van de soort (autoevo.js)
     this.dood = false;
     this.engulfedBy = null;
     this.engulfProgress = 0;
