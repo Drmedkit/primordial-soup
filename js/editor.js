@@ -253,7 +253,8 @@ export class Editor {
     const el = document.getElementById('stats-lijst');
     const netto = st.atpIn - st.atpUit;
     const zwemNetto = netto - st.zwemkosten * st.mem.beweging;
-    const glucoseNetto = st.glucoseIn - st.glucoseUit;
+    // organellen draaien alleen zo hard als nodig: in rust verbrand je glucose naar verbruik, niet naar vermogen
+    const glucoseNetto = st.glucoseIn - glucoseRust(st);
 
     const rij = (label, waarde, kleur) =>
       `<div class="stat-rij"><span>${label}</span><strong style="color:${kleur || 'var(--inkt)'}">${waarde}</strong></div>`;
@@ -267,7 +268,10 @@ export class Editor {
       rij('Resting', `${zin(netto)} /s`, netto >= 0 ? 'var(--bio)' : 'var(--gevaar)'),
       rij('Swimming', `${zin(zwemNetto)} /s`, zwemNetto >= 0 ? 'var(--bio)' : 'var(--warm)'),
       `<div class="stat-kop">Glucose</div>`,
-      rij('Own production', `${zin(glucoseNetto, 3)} /s`, glucoseNetto > 0.0005 ? 'var(--bio)' : 'var(--inkt-zacht)'),
+      rij('Made', `+${formatNum(st.glucoseIn, 3)} /s`, st.glucoseIn > 0.0005 ? 'var(--bio)' : 'var(--inkt-zacht)'),
+      rij('Burned at rest', `−${formatNum(glucoseRust(st), 3)} /s`, 'var(--warm)'),
+      rij('Balance', `${zin(glucoseNetto, 3)} /s`, glucoseNetto >= 0 ? 'var(--bio)' : 'var(--inkt-zacht)'),
+      glucoseNetto < 0 ? rij('A full store lasts', `${Math.round(st.storage / -glucoseNetto)} s`) : rij('Feeds itself', 'yes', 'var(--bio)'),
       `<div class="stat-kop">Body</div>`,
       rij('Size', `${st.hexCount} hexes`),
       rij('Speed', `${formatNum(st.snelheid / 10)}`),
@@ -867,7 +871,7 @@ export class Editor {
     const netto = vol.atpIn - vol.atpUit;
     const zwem = netto - vol.zwemkosten * vol.mem.beweging;
     const eenNetto = een.atpIn - een.atpUit;
-    const glucose = vol.glucoseIn - vol.glucoseUit;
+    const glucose = vol.glucoseIn - glucoseRust(vol);
     let groei = 0;
     for (const c of this.multi.plan.slice(1)) {
       const k = delingsKosten(buildVan(this.multi.types[c.t].layout));
@@ -1158,6 +1162,10 @@ export class Editor {
     this.tekenKaart();
   }
 }
+
+// Glucoseverbruik in rust: de ATP-makers draaien maar zo hard als het onderhoud vraagt,
+// de zuinigste eerst (cell.js rekent dat uit).
+function glucoseRust(st) { return st.glucoseRust; }
 
 // 3 → "3", 6.54 → "6.5"
 function kort(v) { return Number.isInteger(v) ? String(v) : v.toFixed(1); }

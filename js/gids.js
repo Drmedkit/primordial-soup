@@ -17,8 +17,8 @@ export const ZWEMTIPS = [
       : 'Swim with WASD or the arrow keys. The yellow clouds are glucose: your fuel.' },
   { id: 'schade', als: c => c.p.comp.atp <= 0.02,
     tekst: 'No ATP left — your cell is taking damage. Get into a yellow glucose cloud now. The yellow arrow points to the nearest one.' },
-  { id: 'atpLaag', als: c => c.p.comp.atp < c.p.stats.storage * 0.3,
-    tekst: 'Your ATP is running low. Your cell turns glucose into ATP, so follow the yellow arrow to a glucose cloud.' },
+  { id: 'atpLaag', als: c => c.p.comp.glucose < c.p.stats.storage * 0.25 && c.p.stats.glucoseIn < 0.001,
+    tekst: 'Your glucose (GLU) is running low. Your cell burns it to make ATP, and without ATP it dies. Follow the yellow arrow to a glucose cloud.' },
   { id: 'deelKlaar', als: c => c.kanDelen && !c.multi && c.colonySize === 1,
     tekst: TOUCH
       ? 'The Divide bar is full! Tap “Divide & evolve” — then you get to redesign your cell.'
@@ -72,7 +72,7 @@ export const ZWEMTIPS = [
 // e = { gen, netto, hexen, heeftKern, multi, vergrendeld (aantal), tab, gemSpec }
 export const EDITORTIPS = [
   { id: 'ed1', als: e => !e.multi,
-    tekst: 'Each division gives you 100 mutation points (MP). Pick an organelle on the left, click the grid to place it — and watch the prediction on the right before you confirm.' },
+    tekst: 'Each division gives you 100 mutation points (MP). Pick an organelle, then click the grid to place it — and check the prediction before you confirm.' },
   { id: 'edNegatief', als: e => e.netto < 0,
     tekst: 'The prediction is red: this design burns more ATP than it makes, even at rest. Take something off or add power.' },
   { id: 'edSlot', als: e => e.vergrendeld > 0 && e.gen >= 2,

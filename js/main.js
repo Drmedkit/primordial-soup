@@ -576,6 +576,7 @@ function updateHUD() {
   if (heeftGif) zet('toxine', (p.comp.toxin || 0) / cap, formatNum(p.comp.toxin || 0));
 
   document.getElementById('atp-rij').classList.toggle('kritiek', p.comp.atp < cap * 0.15);
+  document.getElementById('glucose-rij').classList.toggle('laag', p.comp.glucose < cap * 0.25 && p.stats.glucoseIn < 0.001);
   document.getElementById('pop-label').textContent = `POP ${patchPop()}`;
   const kolLabel = document.getElementById('kolonie-label');
   if (spel.multi) {
@@ -744,7 +745,7 @@ function lus(nu) {
     spel.world.draw(ctx, spel.cam, w / z, h / z);
 
     // reukzin: met een chemoreceptor alles, anders alleen glucose als je honger hebt
-    const honger = pl.comp.atp < pl.stats.storage * 0.3 || pl.comp.glucose < pl.stats.storage * 0.15;
+    const honger = pl.comp.atp < pl.stats.storage * 0.3 || pl.comp.glucose < pl.stats.storage * 0.3;
     const stoffen = pl.stats.neuzen > 0
       ? ['glucose', 'ammonia', 'phosphates', ...(pl.build.rusticyanin ? ['iron'] : [])]
       : honger ? ['glucose'] : [];

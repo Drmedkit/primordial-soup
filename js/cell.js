@@ -45,6 +45,29 @@ export function reproKosten(build) {
   return { ammonia: a, fosfaat: f };
 }
 
+// In welke volgorde draait de stofwisseling? Eerst wat voedsel máákt, dan de ATP-makers van
+// zuinig naar verkwistend (een cel gebruikt zijn beste route eerst: ijzer, dan mitochondriën,
+// dan pas glycolyse), en als laatste wat ATP kost.
+function procesVolgorde(units) {
+  const lijst = [];
+  for (const u of units) {
+    if (!u.mult) continue;
+    for (const [id, count] of Object.entries(u.build)) {
+      const org = ORGANELLES[id];
+      if (!org || !count) continue;
+      for (const [procId, procRate] of Object.entries(org.processes)) {
+        const proc = PROCESSES[procId];
+        let rang;
+        if (proc.out.atp) rang = 1000 - Math.min(999, proc.in.glucose ? proc.out.atp / proc.in.glucose / 10 : 999);
+        else if (proc.in.atp) rang = 2000;
+        else rang = 0;
+        lijst.push({ proc, basis: procRate * count * u.mult, rang });
+      }
+    }
+  }
+  return lijst.sort((a, b) => a.rang - b.rang);
+}
+
 // Wat een deling in het spel kost. De startcel betaalt de volle Thrive-prijs; daarboven
 // vlakt het af, anders duurt één generatie van een grote cel minuten en valt het spel stil.
 export function delingsKosten(build) {
@@ -93,11 +116,25 @@ function somStats(units, membraneId, patch, tolerance) {
     }
   }
   const osmo = hexCount * CONSTANTS.OSMO_COST_PER_HEX * mem.osmo * activeUpkeep * (1 + tolPen);
+  const procLijst = procesVolgorde(units);
+  // glucoseverbruik in rust: de zuinigste routes dekken het onderhoud eerst
+  let glucoseRust = 0, nogNodig = osmo + atpProc;
+  for (const p of procLijst) {
+    if (!p.proc.out.atp || nogNodig <= 0) continue;
+    let factor = p.basis;
+    for (const [c, amount] of Object.entries(p.proc.in)) {
+      if (COMPOUNDS[c].ambient) factor *= clamp((patch ? patch.ambient[c] || 0 : 1) / Math.max(amount, 0.001), 0, 1);
+    }
+    const kan = p.proc.out.atp * factor;
+    const neemt = Math.min(kan, nogNodig);
+    if (kan > 0) glucoseRust += (p.proc.in.glucose || 0) * factor * (neemt / kan);
+    nogNodig -= neemt;
+  }
   const kracht = (CONSTANTS.BASE_FORCE * cellen + flagelKracht * CONSTANTS.FLAGELLUM_FORCE) * mem.beweging * CONSTANTS.FORCE_SCALE;
   const zwemkosten = CONSTANTS.BASE_MOVEMENT_COST + flagella * CONSTANTS.FLAGELLUM_COST;
   const repro = delingsKosten(units[0].build);
   return {
-    units, hexCount, hexPerCel, colonySize: cellen,
+    units, procLijst, glucoseRust, hexCount, hexPerCel, colonySize: cellen,
     storage: Math.max(storage, 0.5 * cellen), flagella, pili, cilia, lysosomes, neuzen, heeftKern,
     osmo, snelheid: kracht / massa, kracht, massa, zwemkosten,
     maxHp: mem.hp * cellen, absorptie: mem.absorptie, mem,
@@ -324,12 +361,10 @@ export class Cell {
     const st = this.stats;
     const cap = st.storage;
 
-    for (const u of st.units) for (const [id, count] of Object.entries(u.build)) {
-      const org = ORGANELLES[id];
-      if (!org || !count || !u.mult) continue;
-      for (const [procId, procRate] of Object.entries(org.processes)) {
-        const proc = PROCESSES[procId];
-        let factor = procRate * count * u.mult; // kolonie/lichaam: opbrengst per eenheid
+    for (const stap of st.procLijst) {
+      {
+        const proc = stap.proc;
+        let factor = stap.basis; // organellen × cellen × bonus
         // omgevingsfactoren (zonlicht, zuurstof, zwavel, stikstof, CO₂)
         for (const [c, amount] of Object.entries(proc.in)) {
           if (COMPOUNDS[c].ambient) factor *= clamp((patch.ambient[c] || 0) / Math.max(amount, 0.001), 0, 1);
@@ -345,9 +380,15 @@ export class Cell {
         }
         scale = clamp(scale, 0, 1);
         if (scale <= 0) continue;
-        // output niet verspillen als de buffer vol is (ATP of gif)
-        if (proc.out.atp && this.comp.atp >= cap) continue;
-        if (proc.out.toxin && (this.comp.toxin || 0) >= cap) continue;
+        // Nooit meer maken dan er ruimte voor is. Zo draait een organel alleen zo hard als nodig
+        // en verbrandt een cel precies de glucose die hij gebruikt — niet alles wat hij kán verbranden.
+        for (const [c, amount] of Object.entries(proc.out)) {
+          if (!COMPOUNDS[c].stored) continue;
+          const ruimte = Math.max(0, cap - (this.comp[c] || 0));
+          const maakt = amount * factor * scale * dt;
+          if (maakt > ruimte) scale *= ruimte / maakt;
+        }
+        if (scale <= 0) continue;
         for (const [c, amount] of Object.entries(proc.in)) {
           if (!COMPOUNDS[c].ambient) this.comp[c] = Math.max(0, (this.comp[c] || 0) - amount * factor * scale * dt);
         }
@@ -395,6 +436,11 @@ export class Cell {
 
     // reproductie: ammoniak + fosfaat worden omgezet in delingsvoortgang
     const benodigd = this.groeiKosten();
+    // Een levende cel groeit ook vanzelf, langzaam; bouwstof verzamelen maakt het veel sneller.
+    if (this.isPlayer && this.reproProgress < 1 && this.comp.atp > 0.01) {
+      const passief = this.multi && !this.lichaamVol() ? CONSTANTS.BODY_PASSIVE_SECONDS : CONSTANTS.PASSIVE_DIVISION_SECONDS;
+      this.reproProgress = Math.min(1, this.reproProgress + dt / passief);
+    }
     if (benodigd > 0 && this.reproProgress < 1) {
       // tempo zó dat een volle balk met genoeg voorraad een vaste tijd duurt, hoe groot je ook bent
       const duur = this.multi && !this.lichaamVol() ? CONSTANTS.BODY_CELL_SECONDS : CONSTANTS.DIVISION_SECONDS;

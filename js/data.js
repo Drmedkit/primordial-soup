@@ -43,7 +43,11 @@ export const CONSTANTS = {
   DIVISION_SECONDS: 45,                      // zo lang duurt een volle delingsbalk minstens (met volle voorraad)
   BODY_CELL_SECONDS: 7,                      // en zo lang één lichaamscel aangroeien
   REPRO_BASE: 6,                             // tot deze prijs (de startcel) betaal je de volle prijs; daarboven vlakt het af
-  REPRO_CURVE: 0.6,                          // grote cellen delen niet evenredig trager: prijs ~ grootte^0.6
+  REPRO_CURVE: 0.5,                          // grote cellen delen niet evenredig trager: prijs ~ wortel van de grootte
+  PASSIVE_DIVISION_SECONDS: 150,             // ook zonder iets te verzamelen groeit een levende cel in deze tijd naar deling
+                                             // (Thrive: MICROBE_REPRODUCTION_FREE_COMPOUNDS, "passive reproduction")
+  BODY_PASSIVE_SECONDS: 24,                  // idem voor één lichaamscel
+  GLUCOSE_CLOUD_SCALE: 1.6,                  // glucosewolken zijn rijker dan de bouwstofwolken
   COLONY_JOIN_HEADSTART: 0.4,                // een aangegroeide koloniecel brengt reserves mee: de balk begint hier
   MAX_BODY_CELLS: 19,
   MAX_CELL_TYPES: 5,
@@ -337,17 +341,17 @@ export const STARTER_PATCH = 'getijdenpoel';
 export const DIFFICULTY = {
   explorer: {
     naam: 'Explorer', tagline: 'Plenty of food, gentle upkeep. Relaxed exploring.',
-    cloudDensity: 10, cloudMin: 1.0, cloudMax: 1.8, upkeep: 1.0, absorb: 0.65, predators: 0.7,
+    cloudDensity: 10, cloudMin: 1.0, cloudMax: 1.8, upkeep: 0.8, absorb: 0.65, predators: 0.7,
     glucoseDecay: 0.95, glucoseFloor: 0.45, events: 0.6,
   },
   scientist: {
     naam: 'Scientist', tagline: 'A balanced sea. Your choices in the editor matter.',
-    cloudDensity: 7, cloudMin: 0.7, cloudMax: 1.3, upkeep: 1.35, absorb: 0.5, predators: 1.0,
+    cloudDensity: 7, cloudMin: 0.7, cloudMax: 1.3, upkeep: 1.0, absorb: 0.5, predators: 1.0,
     glucoseDecay: 0.91, glucoseFloor: 0.3, events: 1.0,
   },
   survivor: {
     naam: 'Survivor', tagline: 'Scarce resources, heavy upkeep, more predators.',
-    cloudDensity: 4, cloudMin: 0.5, cloudMax: 1.0, upkeep: 1.8, absorb: 0.4, predators: 1.4,
+    cloudDensity: 4, cloudMin: 0.5, cloudMax: 1.0, upkeep: 1.35, absorb: 0.4, predators: 1.4,
     glucoseDecay: 0.87, glucoseFloor: 0.2, events: 1.3,
   },
 };

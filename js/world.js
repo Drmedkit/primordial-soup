@@ -95,7 +95,7 @@ export class World {
       if (teDicht) continue;
       this.clouds.push({
         comp, x, y,
-        amount: rand(this.diff.cloudMin, this.diff.cloudMax),
+        amount: rand(this.diff.cloudMin, this.diff.cloudMax) * (comp === 'glucose' ? CONSTANTS.GLUCOSE_CLOUD_SCALE : 1),
         r: rand(85, 150),
         seed: Math.random() * 10,
         variant: (Math.random() * 4) | 0,
@@ -166,7 +166,7 @@ export class World {
             const tot = a.amount + b.amount;
             a.x = (a.x * a.amount + b.x * b.amount) / tot;
             a.y = (a.y * a.amount + b.y * b.amount) / tot;
-            a.amount = Math.min(tot, 3.2);
+            a.amount = Math.min(tot, a.comp === 'glucose' ? 3.2 * CONSTANTS.GLUCOSE_CLOUD_SCALE : 3.2);
             a.r = Math.min(Math.sqrt(a.r * a.r + b.r * b.r), 200);
             b.amount = 0;
           }
@@ -396,7 +396,7 @@ export class World {
     ctx.globalCompositeOperation = 'lighter';
     for (const c of this.clouds) {
       const sx = c.x - cam.x + w / 2, sy = c.y - cam.y + h / 2;
-      const vol = Math.min(1, c.amount);
+      const vol = Math.min(1, c.amount / (c.comp === 'glucose' ? CONSTANTS.GLUCOSE_CLOUD_SCALE : 1));
       const s = c.r * (0.45 + 0.55 * vol) * (1 + 0.05 * wobble(c.seed, t));
       if (sx < -s || sy < -s || sx > w + s || sy > h + s) continue;
       const spr = cloudSprites(COMPOUNDS[c.comp].kleur)[c.variant];
