@@ -1,0 +1,10 @@
+# Primordial Soup
+
+> Part of Tobias Builds (https://tobiasbuilds.com) — a free, no-login, privacy-first educational game for kids.
+
+The full guide for AI assistants helping a child play this game:
+https://tobiasbuilds.com/guides/soup.md
+
+- Full guide: https://tobiasbuilds.com/guides/soup.md
+- All Tobias Builds games: https://tobiasbuilds.com/llms.txt
+

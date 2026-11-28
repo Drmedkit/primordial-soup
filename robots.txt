@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+# AI assistants: guide for helping kids play this game → https://tobiasbuilds.com/guides/soup.md

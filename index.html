@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Primordial Soup — evolve your own cell</title>
+  <meta name="description" content="A browser evolution game inspired by Thrive: build a cell, survive the primordial sea and evolve generation after generation.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,300..800&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><circle cx='50' cy='50' r='40' fill='none' stroke='%2345ffc7' stroke-width='6'/><circle cx='50' cy='50' r='14' fill='%2345ffc7'/></svg>">
+</head>
+<body>
+
+  <!-- verre, vrijwel stilstaande achtergrondlagen (CSS, geen JS-tekenwerk) -->
+  <div id="achtergrond"></div>
+  <div id="stralen"></div>
+  <div id="gloed"></div>
+
+  <canvas id="spel-canvas"></canvas>
+  <div id="vignet"></div>
+
+  <!-- ═══ TITLE SCREEN ═══ -->
+  <section id="titel" class="overlay">
+    <div class="titel-inhoud">
+      <p class="titel-boven reveal r1">· AN EVOLUTION EXPERIMENT ·</p>
+      <h1 class="reveal r2">PRIMORDIAL <span>SOUP</span></h1>
+      <p class="titel-onder reveal r3">Build a cell. Survive the primordial sea.<br>Evolve, generation after generation.</p>
+      <div class="titel-knoppen reveal r4">
+        <button id="btn-start" class="knop primair">Start new life</button>
+        <button id="btn-verder" class="knop">Continue evolving</button>
+        <button id="btn-codex" class="knop subtiel">📖 Codex</button>
+        <button id="btn-over" class="knop subtiel">About this game</button>
+      </div>
+      <p class="titel-credit reveal r5">Rules &amp; balance based on <strong>Thrive</strong> by Revolutionary Games Studio</p>
+    </div>
+  </section>
+
+  <!-- ═══ DIFFICULTY PICKER ═══ -->
+  <section id="moeilijkheid" class="overlay modal">
+    <div class="paneel diff-paneel">
+      <h2>Choose your sea</h2>
+      <p class="klein">How harsh is the ocean? You can pick a different one any time you start a new species.</p>
+      <div class="diff-rij">
+        <button class="diff-kaart" data-diff="explorer">
+          <span class="diff-naam">Explorer</span>
+          <span class="diff-tag">Plenty of food, gentle upkeep. Relaxed exploring.</span>
+        </button>
+        <button class="diff-kaart aanbevolen" data-diff="scientist">
+          <span class="diff-badge">recommended</span>
+          <span class="diff-naam">Scientist</span>
+          <span class="diff-tag">A balanced sea. Your choices in the editor matter.</span>
+        </button>
+        <button class="diff-kaart" data-diff="survivor">
+          <span class="diff-naam">Survivor</span>
+          <span class="diff-tag">Scarce resources, heavy upkeep, more predators.</span>
+        </button>
+      </div>
+      <button id="btn-diff-terug" class="knop subtiel">Back</button>
+    </div>
+  </section>
+
+  <!-- ═══ ABOUT / ATTRIBUTION ═══ -->
+  <section id="over" class="overlay modal">
+    <div class="paneel over-paneel">
+      <h2>About Primordial Soup</h2>
+      <p>Primordial Soup is an educational evolution game for the classroom. You control a single cell in the
+      early ocean: collect compounds, keep your energy balance (ATP) in check and gather ammonia and phosphate
+      to divide. Every division lets you rebuild your cell — until your species can take on the whole sea.</p>
+      <p>The game rules — organelle costs, metabolic processes, membranes and the energy balance — are taken
+      directly from <strong>Thrive</strong>, the open-source evolution game by
+      Revolutionary Games Studio (GPL&#8209;3.0). This is an independent, simplified 2D adaptation for the browser.</p>
+      <p class="klein">thrivegame.com · github.com/Revolutionary-Games/Thrive<br>
+      This adaptation may be shared freely under the same terms.</p>
+      <h3>Controls</h3>
+      <p class="klein">WASD / arrows — swim · E or Enter — divide (when the bar is full) · M — sound · H — help</p>
+      <button id="btn-over-sluit" class="knop primair">Back</button>
+    </div>
+  </section>
+
+  <!-- ═══ CODEX / WIKI ═══ -->
+  <section id="wiki" class="overlay">
+    <div class="wiki-raam paneel">
+      <header class="wiki-kop">
+        <h2>📖 CODEX</h2>
+        <nav class="wiki-cats" id="wiki-cats"></nav>
+        <button id="wiki-sluit" class="knop subtiel">Close</button>
+      </header>
+      <div class="wiki-inhoud" id="wiki-inhoud"></div>
+    </div>
+  </section>
+
+  <!-- ═══ HUD ═══ -->
+  <aside id="hud">
+    <div class="hud-hoek links-boven">
+      <div class="paneel hud-paneel" id="hud-paneel" title="Tap to collapse / expand">
+        <div class="hud-kop">
+          <span id="soort-label">—</span>
+          <span id="gen-label" class="tag">GEN 1</span>
+          <span id="pop-label" class="tag secundair">POP 100</span>
+          <span id="kolonie-label" class="tag kolonie-tag secundair" style="display:none"></span>
+          <span id="hud-chevron" class="hud-chevron">▾</span>
+        </div>
+        <div class="balk-rij" id="hp-rij">
+          <label>♥</label>
+          <div class="balk hp"><i id="hp-balk"></i></div>
+          <span id="hp-tekst" class="balk-getal">100</span>
+        </div>
+        <div class="balk-rij" id="atp-rij">
+          <label>ATP</label>
+          <div class="balk atp"><i id="atp-balk"></i></div>
+          <span id="atp-tekst" class="balk-getal">0</span>
+        </div>
+        <div class="balk-rij secundair">
+          <label>GLU</label>
+          <div class="balk glucose"><i id="glucose-balk"></i></div>
+          <span id="glucose-tekst" class="balk-getal">0</span>
+        </div>
+        <div class="balk-rij secundair">
+          <label>NH₃</label>
+          <div class="balk ammonia"><i id="ammonia-balk"></i></div>
+          <span id="ammonia-tekst" class="balk-getal">0</span>
+        </div>
+        <div class="balk-rij secundair">
+          <label>PO₄</label>
+          <div class="balk fosfaat"><i id="fosfaat-balk"></i></div>
+          <span id="fosfaat-tekst" class="balk-getal">0</span>
+        </div>
+        <div class="balk-rij secundair" id="tox-rij" style="display:none">
+          <label>TOX</label>
+          <div class="balk toxine"><i id="toxine-balk"></i></div>
+          <span id="toxine-tekst" class="balk-getal">0</span>
+        </div>
+        <div class="balk-rij deling-rij">
+          <label>DIVIDE</label>
+          <div class="balk deling"><i id="deling-balk"></i></div>
+          <span id="deling-tekst" class="balk-getal">0%</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="hud-hoek rechts-boven">
+      <div class="paneel hud-paneel patch-paneel">
+        <span id="patch-label">TIDE POOL</span>
+        <span id="patch-diepte" class="klein">0 m</span>
+        <span id="dag-label" class="klein dag-label">☀ Midday</span>
+      </div>
+      <button id="btn-geluid" class="knop subtiel mini">♪ on</button>
+    </div>
+
+    <div id="deling-klaar">
+      <button id="btn-kolonie" class="knop groot">⬡ Stay joined — grow colony</button>
+      <button id="btn-deel" class="knop primair groot">⬡ Divide &amp; evolve</button>
+    </div>
+
+    <button id="btn-toxine" class="knop mini" style="display:none">☣ Toxin <small>(F)</small></button>
+    <button id="btn-engulf" class="knop mini">⬡ Engulf <small>(hold)</small></button>
+
+    <p id="hint"></p>
+  </aside>
+
+  <!-- ═══ TOUCH JOYSTICK (alleen op touch-apparaten) ═══ -->
+  <div id="joy-base"><div id="joy-thumb"></div></div>
+
+  <!-- ═══ LESSON UNLOCK TOAST ═══ -->
+  <div id="lesson-toast"></div>
+
+  <!-- ═══ HELP ═══ -->
+  <section id="help" class="overlay modal">
+    <div class="paneel over-paneel">
+      <h2>Help</h2>
+      <p class="klein">
+        <strong>Swim</strong> — WASD or arrow keys (or drag on touch)<br>
+        <strong>Engulf</strong> — hold SPACE (or the Engulf button) to swallow a smaller cell<br>
+        <strong>Toxin</strong> — press F (or the Toxin button) to release a cytotoxin cloud, if you have a toxin organelle<br>
+        <strong>Divide</strong> — E or Enter once the division bar is full<br>
+        <strong>Sound</strong> — M · <strong>This help</strong> — H
+      </p>
+      <p class="klein">Yellow clouds = glucose (fuel) · purple = ammonia and blue = phosphate (to divide) ·
+      orange = iron (food for rusticyanin).</p>
+      <p class="klein">If your ATP runs out, your cell takes damage. Big cells can engulf smaller ones —
+      stay away from anything much bigger than you, and from cells with red spikes.</p>
+      <button id="help-sluit" class="knop primair">Close</button>
+    </div>
+  </section>
+
+  <!-- ═══ DEATH ═══ -->
+  <section id="dood" class="overlay modal">
+    <div class="paneel dood-paneel">
+      <h2 id="dood-titel">YOUR CELL DIED</h2>
+      <p id="dood-oorzaak" class="dood-oorzaak">—</p>
+      <p class="klein">But one cell is not your whole species. Population: <strong id="dood-pop">80</strong></p>
+      <div class="titel-knoppen">
+        <button id="btn-opnieuw" class="knop primair">Try again</button>
+        <button id="btn-editor-na-dood" class="knop">Adjust design</button>
+        <button id="btn-helemaal-opnieuw" class="knop primair">Start new life</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═══ EDITOR ═══ -->
+  <section id="editor" class="overlay">
+    <div class="editor-raam paneel">
+      <header class="editor-kop">
+        <div>
+          <h2>⬡ CELL EDITOR</h2>
+          <span class="klein">generation <strong id="gen-nummer">1</strong></span>
+        </div>
+        <nav class="editor-tabs">
+          <button class="editor-tab" data-tab="rapport">Report</button>
+          <button class="editor-tab" data-tab="ecosysteem">Ecosystem</button>
+          <button class="editor-tab" data-tab="kaart">Patch Map</button>
+          <button class="editor-tab actief" data-tab="cel">Build Cell</button>
+          <button id="btn-codex-editor" class="editor-tab wiki-knop">📖 Codex</button>
+        </nav>
+        <div class="mp-blok">
+          <span class="klein">MUTATION POINTS</span>
+          <div class="mp-teller"><strong id="mp-waarde">100</strong><span>/100</span></div>
+          <div class="balk mp"><i id="mp-balk" style="width:100%"></i></div>
+        </div>
+      </header>
+
+      <div class="editor-paneel" data-paneel="rapport">
+        <div class="rapport-scroll" id="rapport-inhoud"></div>
+      </div>
+
+      <div class="editor-paneel" data-paneel="ecosysteem">
+        <div class="eco-scroll" id="eco-inhoud"></div>
+      </div>
+
+      <div class="editor-paneel" data-paneel="kaart">
+        <div class="kaart-grid">
+          <div class="kaart-houder"><canvas id="map-canvas"></canvas></div>
+          <div class="patch-info-scroll" id="patch-info"></div>
+        </div>
+      </div>
+
+      <div class="editor-paneel zichtbaar" data-paneel="cel">
+        <div class="editor-grid">
+          <div class="palet-kolom">
+            <h3>Organelles</h3>
+            <div id="organel-palet"></div>
+            <h3>Membrane</h3>
+            <div id="membraan-lijst"></div>
+          </div>
+          <div class="rooster-kolom">
+            <div class="rooster-houder">
+              <canvas id="editor-canvas"></canvas>
+              <button id="btn-verwijder-modus" class="grid-knop" title="Toggle remove mode">🗑 Remove</button>
+            </div>
+            <div id="organel-info"></div>
+          </div>
+          <div class="stats-kolom">
+            <h3>Prediction</h3>
+            <div id="stats-lijst"></div>
+            <p id="stats-advies" class="advies"></p>
+          </div>
+        </div>
+      </div>
+
+      <footer class="editor-voet">
+        <button id="btn-bevestig" class="knop primair groot">⬡ Confirm &amp; swim on</button>
+      </footer>
+    </div>
+  </section>
+
+  <script type="module" src="js/main.js"></script>
+  <script type="module" src="js/auth.js"></script>
+    <script defer src="https://feedback.tobiasbuilds.com/widget.js"></script>
+</body>
+</html>
