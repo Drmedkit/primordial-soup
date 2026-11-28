@@ -135,6 +135,7 @@ export class Editor {
     this.planVerwijder = false;
     this.geselecteerd = null;
     this.infoId = null;
+    this.planMelding = null; // een melding van de vorige generatie hoort hier niet meer
     this.nieuwOrg = (rapport && rapport.nieuwOrg) || [];
     this.updateVerwijderKnop();
 
