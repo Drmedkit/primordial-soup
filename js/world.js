@@ -323,7 +323,8 @@ export class World {
       // prooi wordt niet meteen voedsel: ze komt in de maag en wordt langzaam verteerd
       const buit = klein.stats.hexCount;
       groot.digesting.push({
-        glucose: buit * 0.35, ammonia: buit * 0.2, phosphates: buit * 0.2,
+        glucose: buit * CONSTANTS.PREY_GLUCOSE_PER_HEX,
+        ammonia: buit * CONSTANTS.PREY_BUILDING_PER_HEX, phosphates: buit * CONSTANTS.PREY_BUILDING_PER_HEX,
         toughness: klein.stats.mem.fysiek, // celwanden (cellulose/chitin/silica) verteren trager
       });
     }

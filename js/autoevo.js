@@ -9,7 +9,7 @@
 //     van een patch je kunt vasthouden, je zwemwerk hoe snel je daar komt;
 //   · de zee zelf verandert (planeet.js), dus "best passend" schuift mee.
 
-import { PATCHES, RIVAL_SPECIES, ORGANELLES, PROCESSES, SYLLABLES } from './data.js';
+import { PATCHES, RIVAL_SPECIES, ORGANELLES, PROCESSES, SYLLABLES, CONSTANTS } from './data.js';
 import { patchNu } from './planeet.js';
 import { clamp, pick } from './util.js';
 
@@ -118,11 +118,13 @@ export function applyPlayerGrowth(state, patchId, eff, redenen, planeet) {
   return { before, after, eff, begrensd, cap: Math.round(cap), redenen };
 }
 
-// Speler sterft: in deze patch −50, daarna gehalveerd. Bepaalt waar je heen "springt".
+// Speler sterft: in deze patch −20, daarna nog twee derde over (Thrive's waarden).
+// Bepaalt waar je heen "springt".
 export function applyPlayerDeath(state, patchId) {
   const p = state.player;
   const before = p.populaties[patchId];
-  const after = Math.max(0, Math.round((before - 50) * 0.5));
+  let after = Math.max(0, Math.round((before - CONSTANTS.DEATH_POP_LOSS) * CONSTANTS.DEATH_POP_FACTOR));
+  if (after < 8) after = 0; // te weinig om een populatie te zijn
   p.populaties[patchId] = after;
   const patchExtinct = after <= 0;
   // sprongpatch: deze patch als die nog leeft, anders de patch met de meeste resterende cellen
@@ -133,6 +135,11 @@ export function applyPlayerDeath(state, patchId) {
   }
   const totaalOver = Object.values(p.populaties).reduce((s, v) => s + v, 0);
   return { before, after, patchExtinct, jumpPatch, allExtinct: totaalOver <= 0 };
+}
+
+// Op het nippertje: een handvol cellen overleefde. Het spel gaat door, de soort begint klein.
+export function redSoort(state, patchId) {
+  state.player.populaties[patchId] = CONSTANTS.RESCUE_POPULATION;
 }
 
 // Verhuizen: een deel van je soort trekt mee naar de nieuwe patch.

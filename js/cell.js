@@ -438,7 +438,8 @@ export class Cell {
     const benodigd = this.groeiKosten();
     // Een levende cel groeit ook vanzelf, langzaam; bouwstof verzamelen maakt het veel sneller.
     if (this.isPlayer && this.reproProgress < 1 && this.comp.atp > 0.01) {
-      const passief = this.multi && !this.lichaamVol() ? CONSTANTS.BODY_PASSIVE_SECONDS : CONSTANTS.PASSIVE_DIVISION_SECONDS;
+      const passief = !this.multi ? CONSTANTS.PASSIVE_DIVISION_SECONDS
+        : this.lichaamVol() ? CONSTANTS.BODY_PASSIVE_DIVISION_SECONDS : CONSTANTS.BODY_PASSIVE_SECONDS;
       this.reproProgress = Math.min(1, this.reproProgress + dt / passief);
     }
     if (benodigd > 0 && this.reproProgress < 1) {

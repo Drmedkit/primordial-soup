@@ -4,7 +4,7 @@ import { PATCHES, COMPOUNDS, CONSTANTS, STARTER_BUILD, STARTER_PATCH, SYLLABLES,
 import { Cell, setUpkeepMul, buildStats, bodyStats, buildVan, lichaamBuild, lichaamInfo } from './cell.js';
 import { World } from './world.js';
 import { Editor } from './editor.js';
-import { initSpeciesState, herstelSpecies, stepGeneration, applyPlayerGrowth, applyPlayerDeath, snapshotPopulaties, migreerSpeler, klapOpPatch } from './autoevo.js';
+import { initSpeciesState, herstelSpecies, stepGeneration, applyPlayerGrowth, applyPlayerDeath, redSoort, snapshotPopulaties, migreerSpeler, klapOpPatch } from './autoevo.js';
 import { nieuwePlaneet, patchNu, stapPlaneet, planeetStatus } from './planeet.js';
 import { nieuweVoortgang, voortgangUitOudeSave, checkUnlocks, isUnlocked, telDeling, telEngulf, checkMijlpalen, volgendeStap, REIS } from './voortgang.js';
 import { Gids } from './gids.js';
@@ -530,19 +530,33 @@ function spelerDood() {
     : 'Starved: you ran out of ATP.';
   const stierfPatch = PATCHES[spel.patchId].naam;
 
+  // Bijna uitgestorven? Op Explorer en Scientist overleeft een handvol cellen: je werk is niet weg.
+  const gered = res.allExtinct && DIFFICULTY[spel.difficulty].redding;
+  if (gered) redSoort(spel.species, spel.patchId);
+  const uitgestorven = res.allExtinct && !gered;
   document.getElementById('dood-pop').textContent = totalePop();
-  const uitgestorven = res.allExtinct;
-  document.getElementById('dood-titel').textContent = uitgestorven ? 'EXTINCT' : (spel.multi ? 'YOUR BODY DIED' : 'YOUR CELL DIED');
+  document.getElementById('dood-titel').textContent = uitgestorven ? 'EXTINCT' : gered ? 'NEARLY EXTINCT' : (spel.multi ? 'YOUR BODY DIED' : 'YOUR CELL DIED');
 
-  // verhaal: −50 daarna gehalveerd, en waar je heen springt
-  let verhaal = `${oorzaak} In ${stierfPatch} your population fell ${res.before} → ${res.after} (−50, then halved).`;
-  if (uitgestorven) {
+  // verhaal: wat het je soort kostte, en waar je heen springt
+  let verhaal = `${oorzaak} In ${stierfPatch} your population fell ${res.before} → ${res.after}.`;
+  if (gered) {
+    verhaal = `${oorzaak} That was the last of your kind in the open water — but ${CONSTANTS.RESCUE_POPULATION} cells survived in a sheltered crack in ${stierfPatch}. Your species starts again from them. This design is not working here: change it.`;
+  } else if (uitgestorven) {
     verhaal += ' Your species is gone from every patch. This lineage ends here.';
   } else if (res.patchExtinct && res.jumpPatch) {
     verhaal += ` ${stierfPatch} is now empty — you jump to a surviving cell in ${PATCHES[res.jumpPatch].naam}.`;
     spel.patchId = res.jumpPatch;
   } else {
     verhaal += ' You jump to another cell of your species and swim on.';
+  }
+  // verhongerd met een ontwerp dat meer glucose verbrandt dan het maakt? zeg dat erbij
+  if (!spel.player.doodsoorzaak || spel.player.doodsoorzaak === 'honger') {
+    const st = ontwerpStats();
+    const tekort = st.glucoseRust - st.glucoseIn;
+    if (tekort > 0.001) {
+      verhaal += ` Fully grown, this design burns a full glucose store in about ${Math.round(st.storage / tekort)} seconds.`
+        + (spel.multi ? ' A body needs cells that make food, or it has to keep swallowing other cells.' : ' Make it smaller, or give it a way to make its own food.');
+    }
   }
   document.getElementById('dood-oorzaak').textContent = verhaal;
 

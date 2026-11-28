@@ -110,7 +110,8 @@ export function stapPlaneet(planeet, species, diffId, generatie) {
 
   // 2 · zuurstof hoopt zich op
   const voorO = planeet.zuurstof;
-  planeet.zuurstof = Math.min(1, planeet.zuurstof + 0.012 + fotoPopulatie(species) * 0.00006);
+  // hooguit +0,10 per generatie: ook een zee vol groene lichamen vult de lucht niet in één klap
+  planeet.zuurstof = Math.min(1, planeet.zuurstof + Math.min(0.10, 0.012 + fotoPopulatie(species) * 0.00006));
   for (const d of [0.5, 0.75, 1]) {
     if (voorO < d && planeet.zuurstof >= d) {
       regels.push(d === 0.5

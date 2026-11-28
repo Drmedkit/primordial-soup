@@ -180,6 +180,7 @@ export class Editor {
       const tip = editorTip(v.tips, {
         gen: this.spel.generatie, netto: st.atpIn - st.atpUit, hexen: st.hexCount, heeftKern: st.heeftKern,
         multi: !!this.multi, vergrendeld, gemSpec: this.multi ? lichaamInfo(this.multi).gemSpec : 1,
+        partners: this._layout.filter(o => ['mitochondrion', 'chloroplast', 'chemoplast'].includes(o.id)).length,
       });
       if (tip) { this.tipId = tip.id; document.getElementById('editor-tip-tekst').textContent = tip.tekst; }
     }
@@ -305,6 +306,9 @@ export class Editor {
       tip.className = 'advies slecht';
     } else if (zwemNetto < 0) {
       tip.textContent = 'While swimming you eat into your reserves — swim in bursts or increase production.';
+      tip.className = 'advies matig';
+    } else if (glucoseNetto < 0 && st.storage / -glucoseNetto < 45) {
+      tip.textContent = `Enough ATP — but this cell burns a full glucose store in ${Math.round(st.storage / -glucoseNetto)} seconds. You will have to eat often, or give it a way to make its own food.`;
       tip.className = 'advies matig';
     } else {
       tip.textContent = '✓ Healthy energy balance. This cell can survive here.';
@@ -513,9 +517,9 @@ export class Editor {
       if (!o) return;
       if (this.layout.length <= 1) { sfx.fout(); return; } // minstens één organel
       const geplaatstNu = o.nieuw === true;
-      const kosten = geplaatstNu ? 0 : CONSTANTS.REMOVE_ORGANELLE_MP;
+      const kosten = geplaatstNu || o.vers ? 0 : CONSTANTS.REMOVE_ORGANELLE_MP;
       const restitutie = geplaatstNu ? ORGANELLES[o.id].mp : 0;
-      if (!geplaatstNu && this.mp < kosten) { sfx.fout(); return; }
+      if (this.mp < kosten) { sfx.fout(); return; }
       // kern verwijderen terwijl er kern-organellen zijn? niet toegestaan
       if (o.id === 'nucleus' && this.layout.some(x => ORGANELLES[x.id].vereistKern)) { sfx.fout(); return; }
       this.layout = this.layout.filter(x => x !== o);
@@ -630,7 +634,9 @@ export class Editor {
     });
     const tekst = document.createElement('span');
     tekst.className = 'type-rij-tekst';
-    tekst.textContent = 'Changes apply to every cell of this type.';
+    tekst.textContent = this.multi.types[this.typeIdx].nieuw
+      ? 'A fresh copy: taking parts off is free this generation.'
+      : 'Changes apply to every cell of this type.';
     el.appendChild(tekst);
   }
 
@@ -681,6 +687,7 @@ export class Editor {
     nieuw.disabled = vol || this.mp < CONSTANTS.NEW_CELL_TYPE_MP;
     nieuw.textContent = vol ? `${CONSTANTS.MAX_CELL_TYPES} cell types is the most a body can have`
       : `＋ New cell type: copy the selected one (${CONSTANTS.NEW_CELL_TYPE_MP} MP)`;
+    nieuw.title = 'You can strip parts off the copy for free this generation.';
     nieuw.addEventListener('click', () => this.nieuwType());
     el.appendChild(nieuw);
   }
@@ -690,7 +697,8 @@ export class Editor {
     const bron = this.multi.types[this.planType];
     const gebruikt = this.multi.types.map(t => t.kleur);
     const kleur = TYPE_KLEUREN.find(k => !gebruikt.includes(k)) || TYPE_KLEUREN[this.multi.types.length % TYPE_KLEUREN.length];
-    this.multi.types.push({ kleur, layout: bron.layout.map(({ id, q, r }) => ({ id, q, r })), nieuw: true });
+    // een verse kopie mag je gratis uitkleden: zo maak je in één generatie een specialist
+    this.multi.types.push({ kleur, layout: bron.layout.map(({ id, q, r }) => ({ id, q, r, vers: true })), nieuw: true });
     this.mp -= CONSTANTS.NEW_CELL_TYPE_MP;
     this.planType = this.multi.types.length - 1;
     this.typeIdx = this.planType;
@@ -889,7 +897,9 @@ export class Editor {
       rij('Upkeep', `−${formatNum(vol.atpUit)} /s`, 'var(--warm)'),
       rij('Resting', `${zin(netto)} /s`, netto >= 0 ? 'var(--bio)' : 'var(--gevaar)'),
       rij('Swimming', `${zin(zwem)} /s`, zwem >= 0 ? 'var(--bio)' : 'var(--warm)'),
-      rij('Own glucose', `${zin(glucose, 3)} /s`, glucose > 0.0005 ? 'var(--bio)' : 'var(--inkt-zacht)'),
+      rij('Glucose made', `+${formatNum(vol.glucoseIn, 3)} /s`, vol.glucoseIn > 0.0005 ? 'var(--bio)' : 'var(--inkt-zacht)'),
+      rij('Glucose burned', `−${formatNum(vol.glucoseRust, 3)} /s`, 'var(--warm)'),
+      glucose < 0 ? rij('A full store lasts', `${Math.round(vol.storage / -glucose)} s`, vol.storage / -glucose < 90 ? 'var(--gevaar)' : 'var(--inkt)') : rij('Feeds itself', 'yes, in daylight', 'var(--bio)'),
       rij('Speed', `${formatNum(vol.snelheid / 10)}`),
       rij('Storage', `${formatNum(vol.storage)}`),
       rij('Hit points', `${vol.maxHp}`),
@@ -908,6 +918,9 @@ export class Editor {
       tip.className = 'advies slecht';
     } else if (netto < 0) {
       tip.textContent = '⚠ Fully grown, this body burns more ATP than it makes. Add power cells or drop a few hungry ones.';
+      tip.className = 'advies slecht';
+    } else if (glucose < 0 && vol.storage / -glucose < 90) {
+      tip.textContent = `⚠ Fully grown, this body burns a full glucose store in ${Math.round(vol.storage / -glucose)} seconds. No sea has that many sugar clouds. Give it green cells that make food — or it must live by swallowing other cells.`;
       tip.className = 'advies slecht';
     } else if (info.macro) {
       tip.textContent = '✓ This body is ready. Grow it to its full size out in the sea, reproduce, and you have outgrown the microscope.';
@@ -1128,11 +1141,10 @@ export class Editor {
     if (this.tipId && !v.tips.includes(this.tipId)) v.tips.push(this.tipId);
     let multi = null;
     if (this.multi) {
-      // celtypes die nergens in het lichaam zitten gaan niet mee
-      const gebruikt = [...new Set(this.multi.plan.map(c => c.t))].sort((a, b) => a - b);
+      // ook een celtype dat nog nergens in het lichaam zit blijft bewaard: je werk raakt nooit weg
       multi = {
-        types: gebruikt.map(i => ({ kleur: this.multi.types[i].kleur, layout: this.multi.types[i].layout.map(({ id, q, r }) => ({ id, q, r })) })),
-        plan: this.multi.plan.map(c => ({ t: gebruikt.indexOf(c.t), q: c.q, r: c.r })),
+        types: this.multi.types.map(t => ({ kleur: t.kleur, layout: t.layout.map(({ id, q, r }) => ({ id, q, r })) })),
+        plan: this.multi.plan.map(c => ({ t: c.t, q: c.q, r: c.r })),
       };
     }
     const layout = this._layout.map(({ id, q, r }) => ({ id, q, r }));

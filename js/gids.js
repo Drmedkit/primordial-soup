@@ -55,6 +55,8 @@ export const ZWEMTIPS = [
     tekst: 'A new cell! It does the job you designed it for, and the whole body shares the energy.' },
   { id: 'lichaamVol', als: c => c.multi && c.p.grown > 1 && c.p.lichaamVol(),
     tekst: 'Your body is fully grown. Fill the bar once more to reproduce.' },
+  { id: 'lichaamHonger', als: c => c.multi && c.p.grown >= 3 && c.p.comp.glucose < c.p.stats.storage * 0.3 && c.p.stats.glucoseRust > c.p.stats.glucoseIn,
+    tekst: 'A body this size burns glucose faster than the clouds can supply it. It needs cells that make food — or it must swallow other cells whole.' },
   { id: 'klimaat', als: c => c.p.stats.tolPen > 0.1,
     tekst: 'This water strains you: the wrong temperature or pressure makes staying alive cost more ATP. Adapt on the Patch Map when you next divide.' },
   { id: 'nieuwePatch', als: c => c.nieuwePatch && c.tijd > 3,
@@ -77,6 +79,8 @@ export const EDITORTIPS = [
     tekst: 'The prediction is red: this design burns more ATP than it makes, even at rest. Take something off or add power.' },
   { id: 'edSlot', als: e => e.vergrendeld > 0 && e.gen >= 2,
     tekst: 'Greyed-out organelles are locked. Each one tells you what to do out in the sea to earn it.' },
+  { id: 'edKern', als: e => e.heeftKern && !e.multi && e.partners === 0,
+    tekst: 'A nucleus is ten hexes of upkeep and makes no energy itself. Check “A full store lasts” in the prediction: this generation you will have to eat often. A mitochondrion or chloroplast is what pays for it.' },
   { id: 'edKlein', als: e => e.hexen >= 8 && !e.heeftKern,
     tekst: 'Bigger is not automatically better: every hex costs ATP every second. A small cell with the right parts beats a big one with the wrong ones.' },
   { id: 'edKaart', als: e => e.gen >= 3 && !e.multi,
@@ -84,7 +88,7 @@ export const EDITORTIPS = [
   { id: 'edLichaam', als: e => e.multi,
     tekst: 'Two new tabs. Body Plan decides where each cell of your body sits. Cell Types decides what each kind of cell is good at.' },
   { id: 'edSpec', als: e => e.multi && e.gemSpec < 0.4,
-    tekst: 'A cell with one job does it better — up to +50%. Copy a cell type, strip it down to a single task, and put those cells side by side.' },
+    tekst: 'A cell with one job does it better — up to +50%. Copy a cell type (stripping the fresh copy is free), bring it down to a single task, and put those cells side by side.' },
 ];
 
 export class Gids {
