@@ -1,14 +1,14 @@
 # Primordial Soup — guide for AI assistants
 
-> A browser evolution game where a child builds and steers a single living cell in the early ocean, earns new organelles by how it lives, and follows a journey from one cell to a body of many cells that share the work. Free, no account needed, English UI. Best for roughly ages 10–16 (curious younger kids and adults too); it quietly teaches real cell biology and evolution.
+> A browser evolution game where a child builds and steers a single living cell in the early ocean, earns new organelles by how it lives, and follows a journey from one cell to a body of many cells that share the work, living among other bodies. Free, no account needed, English UI. Best for roughly ages 10–16 (curious younger kids and adults too); it quietly teaches real cell biology and evolution.
 
-This is the text for `tobiasbuilds.com/guides/soup.md`. It describes the expanded game (journey, unlocks, changing sea, multicellular bodies) and replaces the older guide once that version is live.
+This is the text for `tobiasbuilds.com/guides/soup.md`. It describes the game as it is live now: journey, unlocks, changing sea, niches, and the multicellular sea (bodies of separate cells, rivals with bodies).
 
 ## What this is
 
 Primordial Soup looks like a game about building a cell and surviving the early ocean. Under the surface it is a working (simplified) model of real microbiology: every organelle, metabolic reaction, membrane stat and the thresholds for multicellular life are taken from the open-source biology sim **Thrive** (GPL-3.0). The numbers are real; the lessons are embedded in the mechanics, not bolted on.
 
-The player controls one cell. They swim, absorb compound clouds, watch their **glucose** and **ATP**, gather **ammonia + phosphate** to fill a division bar, then **divide** — which opens a hex **editor** where they rebuild the cell with **mutation points (MP)**. Rival species evolve alongside them across six ocean **patches**, and the sea itself changes over the generations. There is an in-game **Codex** and a set of unlockable **Lessons** with live mini-simulations.
+The player controls one cell. They swim, absorb compound clouds, watch their **glucose** and **ATP**, gather **ammonia + phosphate** to fill a division bar, then **divide** — which opens a hex **editor** where they rebuild the cell with **mutation points (MP)**. Rival species evolve alongside them across six ocean **patches** — some become bodies too — and the sea itself changes over the generations. There is an in-game **Codex** and a set of unlockable **Lessons** with live mini-simulations.
 
 The game's whole pedagogy is **hypothesis → consequence**: the editor predicts a design's energy balance for a patch; the swim shows whether the prediction held. Lean into that.
 
