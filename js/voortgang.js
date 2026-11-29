@@ -167,12 +167,18 @@ export const REIS = [
   { id: 'meercellig', naam: 'Become multicellular', doel: 'Bind your colony into one body for good.' },
   { id: 'specialist', naam: 'Divide the work', doel: `Give your body ${CONSTANTS.CELL_TYPES_REQUIRED_FOR_MACROSCOPIC} cell types, each with its own job.` },
   { id: 'macro', naam: 'Outgrow the microscope', doel: `Grow a body of ${CONSTANTS.COLONY_SIZE_REQUIRED_FOR_MACROSCOPIC} cells and reproduce.` },
+  // ── de meercellige zee: een lichaam tussen andere lichamen ──
+  { id: 'herstel', naam: 'Lose a piece, live on', doel: 'Lose a cell of your body — to a hunter, or to hunger — and grow back to full size in the same life.' },
+  { id: 'plek', naam: 'Find your place', doel: 'Reproduce while your body holds at least a quarter of one food source in its sea. The Patch Map shows who lives on what.' },
+  { id: 'verspreid', naam: 'Spread', doel: 'Reproduce while your body species lives in three seas at once. Migrate on the Patch Map: about a third of your kind comes along.' },
 ];
+export const REIS_EENCELLIG = 8; // zoveel stappen tot en met "Outgrow the microscope"
 
 const ZELFVOEDEND = ['chromatophore', 'chloroplast', 'chemoSynthesizingProteins', 'chemoplast', 'rusticyanin'];
 const PARTNERS = ['mitochondrion', 'chloroplast', 'chemoplast'];
 
-// s = { build, colonySize, multi, typesInGebruik, gedeeld (net gedeeld?), lichaamVol, macroKlaar }
+// s = { build, colonySize, multi, typesInGebruik, gedeeld (net gedeeld?), lichaamVol, macroKlaar,
+//       hersteld (stuk kwijt en weer aangegroeid), eigenPlek (minstens een kwart van een niche), zeeen (aantal zeeën met jouw soort) }
 export function checkMijlpalen(v, s) {
   const nieuw = [];
   const haal = id => { if (!v.mijlpalen.includes(id)) { v.mijlpalen.push(id); nieuw.push(id); } };
@@ -184,6 +190,9 @@ export function checkMijlpalen(v, s) {
   if (s.multi) haal('meercellig');
   if (s.multi && s.typesInGebruik >= CONSTANTS.CELL_TYPES_REQUIRED_FOR_MACROSCOPIC) haal('specialist');
   if (s.multi && s.gedeeld && s.macroKlaar) haal('macro');
+  if (s.multi && s.hersteld) haal('herstel');
+  if (s.multi && s.gedeeld && s.eigenPlek) haal('plek');
+  if (s.multi && s.gedeeld && s.zeeen >= 3) haal('verspreid');
   return nieuw;
 }
 

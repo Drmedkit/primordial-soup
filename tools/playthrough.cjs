@@ -1,4 +1,5 @@
-// Test 3: een bot speelt het hele spel eerlijk uit — van startcel tot "too big for the microscope".
+// Test 3: een bot speelt het hele spel eerlijk uit — van startcel tot een lichaam dat zijn plek heeft
+// tussen andere lichamen ("A place in the living sea", stap 11 van de reis).
 // Geen valsspelen: organellen alleen als ze vrijgespeeld zijn, alles betaald met MP, zwemmen met toetsen.
 // Alleen de klok loopt sneller (window.__turbo), zodat de test geen half uur duurt.
 // Needs Playwright (npm i playwright) and the game served locally:
@@ -12,7 +13,7 @@ const OUT = path.join(__dirname, 'shots');
 require('fs').mkdirSync(OUT, { recursive: true });
 const DIFF = process.argv[2] || 'scientist';
 const TURBO = Number(process.argv[3] || 3);
-const MAX_GEN = Number(process.argv[4] || 40);
+const MAX_GEN = Number(process.argv[4] || 70);
 
 // ── loopt in de pagina: de ontwerpkeuzes van de bot ──
 function installeerBot() {
@@ -133,6 +134,22 @@ function installeerBot() {
       }
       return B.log.join(' ');
     },
+    // Na de microscoop: het lichaam moet in drie zeeën leven. De bot verhuist naar een buurzee
+    // waar zijn soort nog niet woont (de zonnige zeeën: daar leeft dit groene lichaam van) en
+    // went aan het klimaat daar.
+    verhuis() {
+      const e = ed(), s = window.__spel, v = s.voortgang;
+      if (!e.multi || !v.mijlpalen.includes('macro') || v.mijlpalen.includes('verspreid')) return '';
+      const pops = s.species.player.populaties;
+      if (Object.values(pops).filter(n => n > 0).length >= 3) return '';
+      if (pops[s.patchId] < 90) return ''; // eerst genoeg van ons hier, dan pas een derde missen
+      if ((s.planeet.event && s.planeet.event.type === 'ijstijd') || s.planeet.aangekondigd === 'ijstijd') return ''; // niet verhuizen terwijl het licht gehalveerd is of wordt
+      const doel = O().PATCHES[s.patchId].buren.find(p => !(pops[p] > 0) && ['getijdenpoel', 'kustwater', 'ijsplaat'].includes(p));
+      if (!doel) return '';
+      e.patchKeuze = doel;
+      for (let i = 0; i < 3 && e.mp >= 5; i++) e.adaptToward();
+      return ' → verhuist naar ' + doel;
+    },
   };
   window.__bot = B;
 }
@@ -243,13 +260,13 @@ function installeerBot() {
       regels.push(`  ★ ${titel} — ${Math.round(speltijd / 60 * 10) / 10} min speltijd, generatie ${s.gen}`);
       await page.click('#btn-moment');
       await page.waitForTimeout(500);
-      if (/microscope/i.test(titel)) { regels.push('KLAAR: reis voltooid'); break; }
+      if (/living sea/i.test(titel)) { regels.push('KLAAR: reis voltooid'); break; }
       continue;
     }
     if (s.status === 'editor') {
       const info = await page.evaluate(() => {
         const sp = window.__spel, v = sp.voortgang, ed = window.__oersoep.editor;
-        const acties = window.__bot.ontwerp();
+        const acties = window.__bot.ontwerp() + window.__bot.verhuis();
         const st = sp.unlockCtx.stats;
         return {
           acties, mp: ed.mp, unlocked: v.unlocked.length, mijl: v.mijlpalen[v.mijlpalen.length - 1] || '-',
@@ -257,12 +274,18 @@ function installeerBot() {
           glucose: sp.planeet.glucose.toFixed(2), o2: sp.planeet.zuurstof.toFixed(2), event: sp.planeet.event ? sp.planeet.event.type : (sp.planeet.aangekondigd ? '(' + sp.planeet.aangekondigd + ')' : ''),
           plan: ed.multi ? ed.multi.plan.length + 'c/' + ed.multi.types.length + 't' : '',
           nieuw: (sp.rapport && sp.rapport.nieuwOrg || []).join(','),
+          zeeen: Object.entries(sp.species.player.populaties).filter(([, n]) => n > 0).map(([k, n]) => k.slice(0, 5) + ':' + n).join(' '),
+          aandeel: (sp.rapport && sp.rapport.speler.match(/holds ([0-9]+% of the [a-z ]+)/) || [])[1] || '',
+          lijven: Object.values(sp.species).filter(st => st && st.lichaam && st.populaties[sp.patchId] > 0).map(st => st.lichaam.vorm + ':' + st.populaties[sp.patchId]).join(' '),
+          verloren: sp.player ? sp.player.verloren : 0,
         };
       });
       const k = `${s.gen}`;
       if (!gezien.has(k)) {
         gezien.add(k);
-        regels.push(`gen ${String(s.gen).padStart(2)} klaar · ${String(Math.round((s.tijd) || 0)).padStart(3)} s · totaal ${(speltijd / 60).toFixed(1)} min · reis ${s.mijl}/8 (${info.mijl}) · ATP ${info.atp} · pop ${info.pop} · glu ${info.glucose} O₂ ${info.o2} ${info.event} ${info.plan}${info.nieuw ? ' · vrij: ' + info.nieuw : ''}\n      bouwt: ${info.acties || '—'} (rest ${info.mp} MP)`);
+        regels.push(`gen ${String(s.gen).padStart(2)} klaar · ${String(Math.round((s.tijd) || 0)).padStart(3)} s · totaal ${(speltijd / 60).toFixed(1)} min · reis ${s.mijl}/11 (${info.mijl}) · ATP ${info.atp} · pop ${info.pop} · glu ${info.glucose} O₂ ${info.o2} ${info.event} ${info.plan}${info.nieuw ? ' · vrij: ' + info.nieuw : ''}`);
+        regels.push(`      bouwt: ${info.acties || '—'} (rest ${info.mp} MP)`);
+        if (info.plan) regels.push(`      zeeën ${info.zeeen} · ${info.aandeel || 'geen aandeel'} · lichamen hier: ${info.lijven || 'geen'} · cellen kwijt dit leven: ${info.verloren}`);
         if (s.gen <= 2 || s.multi) await page.screenshot({ path: path.join(OUT, `editor-gen${s.gen}.png`) });
       }
       await page.click('#btn-bevestig');

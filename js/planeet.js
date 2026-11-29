@@ -83,7 +83,9 @@ export function fotoPopulatie(species) {
     const groen = (st.build.chromatophore || 0) + 3 * (st.build.chloroplast || 0);
     if (!groen) continue;
     const pop = Object.values(st.populaties || {}).reduce((s, v) => s + v, 0);
-    som += pop * groen;
+    // een lichaam telt per cel: populaties zijn cellen, het bouwplan is dat van het hele lichaam
+    const cellen = st.multi ? st.multi.plan.length : st.lichaam ? st.lichaam.types.reduce((t, ty) => t + ty.n, 0) : 1;
+    som += pop * groen / cellen;
   }
   return som;
 }

@@ -4,9 +4,9 @@ import { PATCHES, COMPOUNDS, CONSTANTS, STARTER_BUILD, STARTER_PATCH, SYLLABLES,
 import { Cell, setUpkeepMul, buildStats, bodyStats, buildVan, lichaamBuild, lichaamInfo } from './cell.js';
 import { World } from './world.js';
 import { Editor } from './editor.js';
-import { initSpeciesState, herstelSpecies, stepGeneration, applyPlayerGrowth, applyPlayerDeath, redSoort, snapshotPopulaties, migreerSpeler, klapOpPatch } from './autoevo.js';
+import { initSpeciesState, herstelSpecies, stepGeneration, applyPlayerGrowth, applyPlayerDeath, redSoort, snapshotPopulaties, migreerSpeler, klapOpPatch, spelerAandeel } from './autoevo.js';
 import { nieuwePlaneet, patchNu, stapPlaneet, planeetStatus } from './planeet.js';
-import { nieuweVoortgang, voortgangUitOudeSave, checkUnlocks, isUnlocked, telDeling, telEngulf, checkMijlpalen, volgendeStap, REIS } from './voortgang.js';
+import { nieuweVoortgang, voortgangUitOudeSave, checkUnlocks, isUnlocked, telDeling, telEngulf, checkMijlpalen, volgendeStap, REIS, REIS_EENCELLIG } from './voortgang.js';
 import { Gids } from './gids.js';
 import { clamp, lerp, hexAlpha, formatNum, pick, rand, DPR } from './util.js';
 import { meetFrame } from './perf.js';
@@ -58,11 +58,15 @@ function ontwerpStats() {
     ? bodyStats(spel.multi, spel.membraan, patch, spel.tolerance)
     : buildStats(buildVan(spel.layout), spel.membraan, patch, 1, spel.tolerance);
 }
-function soortBuild(build) {
-  if (!spel.multi) return build;
-  const n = spel.multi.plan.length, gemiddeld = {};
-  for (const [id, aantal] of Object.entries(build)) gemiddeld[id] = aantal / n;
-  return gemiddeld;
+// De spelersoort in het populatiemodel gelijk zetten met je ontwerp van nu. Een lichaam doet
+// daar als heel lichaam mee: het model rekent met je plan, je celtypes en hun arbeidsdeling.
+function syncSoort() {
+  const p = spel.species.player;
+  p.build = huidigBuild();
+  p.multi = spel.multi || null;
+  p.membraan = spel.membraan;
+  p.naam = spel.soortnaam;
+  p.tolerance = { ...spel.tolerance };
 }
 // Voorwaarden voor het vrijspelen gaan over het ontwerp waarmee je nu léft, niet over wat je in de editor neerzet.
 function maakUnlockCtx() {
@@ -78,6 +82,7 @@ const LESSON_UNLOCK = {
   fotosynthese: s => s.fotosynth,
   zuurstof: s => s.mitochondrion || s.laagO2,
   arbeidsdeling: s => s.kolonie >= 2 || s.multi,
+  groot: s => s.multi && (s.celKwijt || s.macro),
 };
 
 function checkLessen() {
@@ -91,6 +96,8 @@ function checkLessen() {
     laagO2: PATCHES[spel.patchId].ambient.oxygen < 0.5,
     kolonie: spel.colonySize,
     multi: !!spel.multi,
+    celKwijt: !!(spel.player && spel.player.verloren > 0),
+    macro: spel.voortgang.mijlpalen.includes('macro'),
   };
   let nieuw = false;
   for (const [id, test] of Object.entries(LESSON_UNLOCK)) {
@@ -132,6 +139,10 @@ function checkVoortgang(gedeeld = false, stil = false) {
     build: huidigBuild(), colonySize: spel.colonySize, multi: !!spel.multi,
     typesInGebruik: info ? info.typesInGebruik : 1, gedeeld,
     macroKlaar: !!(info && info.macro && spel.player && spel.player.lichaamVol()),
+    hersteld: !!(spel.player && spel.player.hersteld),
+    // je plek en je verspreiding tellen op het moment dat je je voortplant, in de zee zoals de kaart hem liet zien
+    eigenPlek: !!(gedeeld && spel.multi && spelerAandeel(spel.species, spel.patchId, spel.planeet).some(a => a.deel >= 0.25)),
+    zeeen: Object.values(spel.species.player.populaties).filter(n => n > 0).length,
   });
   for (const id of nieuwReis) {
     const m = REIS.find(r => r.id === id);
@@ -145,7 +156,7 @@ function zetReisHud() {
   const el = document.getElementById('reis-hud');
   const stap = volgendeStap(spel.voortgang);
   if (!stap) {
-    el.innerHTML = '<b>★ Journey complete</b><span>Your lineage outgrew the microscope. Keep evolving as long as you like.</span>';
+    el.innerHTML = '<b>★ Journey complete</b><span>Your kind holds its place among the other bodies, in three seas. Keep evolving as long as you like.</span>';
     return;
   }
   const nr = REIS.indexOf(stap) + 1;
@@ -325,15 +336,9 @@ function bewaar() {
 function startGeneratie() {
   const patch = patchHier();
   const build = spel.multi ? buildVan(spel.multi.types[spel.multi.plan[0].t].layout) : buildVan(spel.layout);
-  const volBuild = huidigBuild();
   // zonder binding-agent geen kolonie meer
   if (!build.bindingAgent || spel.multi) spel.colonySize = 1;
-  // spelersoort in het populatiemodel synchroniseren met je huidige ontwerp;
-  // een lichaam telt daar als zijn gemiddelde cel, anders weegt elk extra celletje als ballast
-  spel.species.player.build = soortBuild(volBuild);
-  spel.species.player.membraan = spel.membraan;
-  spel.species.player.naam = spel.soortnaam;
-  spel.species.player.tolerance = { ...spel.tolerance };
+  syncSoort();
   bewaarZee(); // wat er vóór een dood in het water gebeurde telt nog mee voor deze generatie
   spel.player = new Cell(build, spel.membraan, rand(-200, 200), rand(-200, 200), {
     isPlayer: true, kleur: '#45ffc7', patch, layout: spel.layout, colonySize: spel.colonySize,
@@ -345,6 +350,7 @@ function startGeneratie() {
   // efficiëntie-tracker van deze generatie resetten
   spel.eff = { tijd: 0, atpSom: 0, atpN: 0, opname: 0, engulfs: 0 };
   spel.ijzerGeteld = 0;
+  spel.verloor = null;
   spel.status = 'zwemmen';
   if (!spel.voortgang.bezocht.includes(spel.patchId)) spel.voortgang.bezocht.push(spel.patchId);
   gids.zetGezien(spel.voortgang.tips);
@@ -406,6 +412,8 @@ function bewaarZee() {
     t.speler += z.speler; t.ander += z.ander;
   }
   w.zeeDoden = {};
+  spel.happen = (spel.happen || 0) + (w.spelerHappen || 0);
+  w.spelerHappen = 0;
 }
 
 // ——— efficiëntie van de afgelopen generatie (0–2) ———
@@ -430,7 +438,7 @@ function berekenEfficientie() {
 function celDeelt() {
   sfx.deel();
   const v = spel.voortgang;
-  const hadGewonnen = v.mijlpalen.includes('macro');
+  const hadMacro = v.mijlpalen.includes('macro');
   const build = huidigBuild();
   telDeling(v, build);
   const { nieuwOrg, nieuwReis } = checkVoortgang(true);
@@ -441,11 +449,13 @@ function celDeelt() {
   const { regels, klap } = stapPlaneet(spel.planeet, spel.species, spel.difficulty, spel.generatie);
   if (klap) klapOpPatch(spel.species, klap.pid, klap.factor);
   const groei = applyPlayerGrowth(spel.species, spel.patchId, eff, redenen, spel.planeet);
-  spel.species.player.build = soortBuild(build);
+  syncSoort();
   bewaarZee();
   let doden = 0;
   for (const z of Object.values(spel.zee)) doden += z.speler;
-  spel.rapport = stepGeneration(spel.species, { patchId: spel.patchId, build, zee: spel.zee, doden }, spel.planeet);
+  doden += spel.happen || 0; // wie cellen van andere lichamen afbijt, jaagt ook
+  spel.happen = 0;
+  spel.rapport = stepGeneration(spel.species, { patchId: spel.patchId, build, zee: spel.zee, doden, multi: !!spel.multi }, spel.planeet);
   spel.zee = {};
 
   const naam = PATCHES[spel.patchId].naam;
@@ -454,13 +464,22 @@ function celDeelt() {
     `${spel.soortnaam} ${spel.multi ? 'reproduced' : 'divided'} in ${naam}. Efficiency ${sterren} — ${redenen.join(', ')}. ` +
     `Population ${groei.before} → ${groei.after}` +
     (groei.begrensd ? ` (this design can hold about ${groei.cap} cells here — a better fit to this sea raises that).` : '.');
+  // waar leeft je soort hier van, en hoeveel daarvan is van jou?
+  const aandeel = spelerAandeel(spel.species, spel.patchId, spel.planeet)[0];
+  if (aandeel && aandeel.deel >= 0.05) {
+    spel.rapport.speler += ` Your ${spel.multi ? 'body' : 'cell'} holds ${Math.round(aandeel.deel * 100)}% of the ${aandeel.naam} in ${naam}`
+      + (aandeel.eerste ? ' — more than any other species.' : '.');
+  }
   spel.rapport.wereld = regels;
   spel.rapport.nieuwOrg = nieuwOrg;
   spel.rapport.nieuwReis = nieuwReis;
   bewaar();
 
-  if (!hadGewonnen && v.mijlpalen.includes('macro')) { toonGewonnen(); return; }
-  openEditor();
+  // het slot komt bij de eerste voortplanting waarna alle stappen gehaald zijn (ook die je onderweg haalde)
+  const nuAlles = REIS.every(m => v.mijlpalen.includes(m.id));
+  const einde = nuAlles && !v.reisKlaar ? () => toonEinde() : () => openEditor();
+  if (!hadMacro && v.mijlpalen.includes('macro')) { toonGewonnen(einde); return; }
+  einde();
 }
 
 // Kolonie laten groeien (+1 cel) i.p.v. delen — sterker maar meer onderhoud
@@ -503,7 +522,7 @@ function wordMeercellig() {
   });
 }
 
-function toonGewonnen() {
+function toonGewonnen(na = () => openEditor()) {
   const v = spel.voortgang;
   v.gewonnen = true;
   bewaar();
@@ -511,7 +530,26 @@ function toonGewonnen() {
   toonMoment({
     kop: `· GENERATION ${spel.generatie} ·`,
     titel: 'Too big for the microscope',
-    tekst: `${spel.soortnaam} began as three hexes of cytoplasm in a tide pool. It is now a body of ${info.cellen} cells with ${info.typesInGebruik} kinds of cell, each doing its own work. From here on, life is visible to the naked eye.`,
+    tekst: `${spel.soortnaam} began as three hexes of cytoplasm in a tide pool. It is now a body of ${info.cellen} cells with ${info.typesInGebruik} kinds of cell, each doing its own work. From here on, life is visible to the naked eye — and you are not the only body in the sea.`,
+    lijst: REIS.slice(0, REIS_EENCELLIG).map(m => `★ ${m.naam}`)
+      .concat(REIS.slice(REIS_EENCELLIG).filter(m => !v.mijlpalen.includes(m.id)).map(m => `☆ Next: ${m.naam}`)),
+    knop: 'Keep evolving',
+    na,
+    groot: true,
+  });
+}
+
+// Het einde van de reis (voor nu): een lichaam dat zijn plek heeft tussen andere lichamen.
+function toonEinde() {
+  const v = spel.voortgang;
+  v.reisKlaar = true;
+  bewaar();
+  const info = lichaamInfo(spel.multi);
+  const zeeen = Object.entries(spel.species.player.populaties).filter(([, n]) => n > 0).map(([pid]) => PATCHES[pid].naam);
+  toonMoment({
+    kop: `· GENERATION ${spel.generatie} ·`,
+    titel: 'A place in the living sea',
+    tekst: `${spel.soortnaam} is a body of ${info.cellen} cells that lost pieces and grew them back, took its share of the living its sea offers, and now swims in ${zeeen.length} seas: ${zeeen.join(', ')}. The sea is full of bodies now, and yours is one of the ones that lasts. What comes after the microscope is a story for another day.`,
     lijst: REIS.map(m => `★ ${m.naam}`),
     knop: 'Keep evolving',
     na: () => openEditor(),
@@ -554,6 +592,8 @@ function spelerDood() {
   const oorzaak = spel.player.doodsoorzaak === 'pilus' ? 'Punctured by a predator cell.'
     : spel.player.doodsoorzaak === 'opgeslokt' ? 'Engulfed by a bigger cell.'
     : spel.player.doodsoorzaak === 'toxine' ? 'Poisoned by a cytotoxin cloud.'
+    : spel.player.doodsoorzaak === 'hap' ? 'Eaten, bite by bite: a hunter took your last cell.'
+    : spel.player.doodsoorzaak === 'los' ? 'Torn apart: nothing of your body held together.'
     : 'Starved: you ran out of ATP.';
   const stierfPatch = PATCHES[spel.patchId].naam;
 
@@ -608,7 +648,7 @@ function updateHUD() {
   zet('ammonia', p.comp.ammonia / cap, formatNum(p.comp.ammonia));
   zet('fosfaat', p.comp.phosphates / cap, formatNum(p.comp.phosphates));
   zet('hp', p.hp / p.stats.maxHp, Math.ceil(p.hp));
-  zet('deling', p.reproProgress, `${Math.round(p.reproProgress * 100)}%`);
+  zet('deling', p.balk(), `${Math.round(p.balk() * 100)}%`);
 
   // gif: bar + knop alleen tonen met een toxine-organel
   const heeftGif = !!(p.build.toxisome || p.build.toxinVacuole);
@@ -623,6 +663,7 @@ function updateHUD() {
   if (spel.multi) {
     kolLabel.style.display = '';
     kolLabel.textContent = `⬡ ${p.grown}/${spel.multi.plan.length}`;
+    kolLabel.classList.toggle('gewond', p.kwijt.size > 0); // je bent cellen kwijt
   } else if (spel.colonySize > 1) {
     kolLabel.style.display = '';
     kolLabel.textContent = `⬡×${spel.colonySize}`;
@@ -668,6 +709,13 @@ function verwerkWereld(dt) {
     sfx.plaats();
     checkVoortgang();
   }
+  // een cel van je lichaam verloren: laten horen, en de uitleg mag erop reageren
+  if (w.spelerVerloren.length) {
+    const bronnen = w.spelerVerloren.splice(0);
+    spel.verloor = { bron: bronnen.find(b => b !== 'los') || 'los', los: bronnen.includes('los'), t: 20 }; // lang genoeg om na een lopende tip nog uitgelegd te worden
+    sfx.schade();
+  }
+  if (spel.verloor && (spel.verloor.t -= dt) <= 0) spel.verloor = null;
 }
 
 // ——— dag/nacht-visuals: stralen en waterhelderheid volgen de klok ———
@@ -726,7 +774,7 @@ maakTitelCellen();
 let vorige = performance.now();
 let hudTimer = 0;
 let traagTimer = 0;
-let omgeving = { prooi: false, jager: false, groter: false, ijzer: false };
+let omgeving = { prooi: false, jager: false, groter: false, ijzer: false, lijf: false, hap: false };
 
 function lus(nu) {
   requestAnimationFrame(lus);
@@ -780,6 +828,7 @@ function lus(nu) {
     const doelZoom = clamp(1.26 - pl.stats.radius / 190, 0.62, 1);
     spel.zoom = lerp(spel.zoom, doelZoom, 1 - Math.pow(0.25, dt));
     const z = spel.zoom;
+    spel.world.bereik = 1 / z; // wie meer zee ziet krijgt ook meer zee: wolken en cellen verschijnen verder weg
 
     ctx.setTransform(DPR * z, 0, 0, DPR * z, 0, 0);
     ctx.clearRect(0, 0, w / z, h / z);
@@ -805,7 +854,7 @@ function lus(nu) {
         nacht: spel.world.zonPiek > 0.05 && dayFactor() < 0.08, zonPiek: spel.world.zonPiek,
         patch: spel.world.patch, patchId: spel.patchId, planeet: spel.planeet,
         kanDelen: pl.reproProgress >= 1 && pl.lichaamVol(), colonySize: spel.colonySize, multi: !!spel.multi,
-        nieuwePatch: spel.nieuwePatch, tijd: e.tijd,
+        nieuwePatch: spel.nieuwePatch, tijd: e.tijd, verloor: spel.verloor,
       });
       if (tipId) spel.voortgang.tips = gids.gezien;
       hudTimer = 0;
@@ -921,7 +970,7 @@ zetAchtergrond(PATCHES[STARTER_PATCH]);
 const hash = location.hash;
 if (DEBUG) {
   window.__spel = spel;
-  window.__oersoep = { celDeelt, wordMeercellig, groeiKolonie, checkVoortgang, startGeneratie, bewaar, editor, patchHier, ORGANELLES, CONSTANTS, isUnlocked };
+  window.__oersoep = { celDeelt, wordMeercellig, groeiKolonie, checkVoortgang, startGeneratie, bewaar, editor, patchHier, ORGANELLES, CONSTANTS, isUnlocked, REIS, PATCHES };
 }
 if (hash === '#start') {
   nieuwSpel();

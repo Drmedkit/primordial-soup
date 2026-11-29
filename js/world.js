@@ -4,7 +4,7 @@
 // wordt opgeruimd. Dichtheid is per scherm, niet per wereld.
 
 import { COMPOUNDS, CONSTANTS, DIFFICULTY, STARTER_DIFFICULTY } from './data.js';
-import { rivalen } from './autoevo.js';
+import { rivalen, lichaamVan } from './autoevo.js';
 import { Cell } from './cell.js';
 import { cloudSprites } from './sprites.js';
 import { TAU, clamp, rand, dist, hexAlpha, wobble } from './util.js';
@@ -17,6 +17,7 @@ const SPAWN_MIN = 1000;     // nieuwe spawns net buiten beeld
 const CLOUD_MIN_DIST = 240; // minimale afstand tussen wolken van dezelfde stof
 const SNOW_TILE = 2600;     // herhaaltegel voor marine snow
 const MAX_AI = 34;          // zoveel rivalen tegelijk in de bubbel, hoeveel soorten er ook zijn
+const MAX_LIJFCELLEN = 70;  // en zoveel cellen van rivalen met een lichaam (tekenwerk en botsingen)
 
 export class World {
   constructor(patchId, patch, speciesState, player, diffId = STARTER_DIFFICULTY) {
@@ -41,6 +42,11 @@ export class World {
     this.spelerProoien = []; // net opgeslokt: [{ species, build }] — main.js leest dit uit
     this.zeeDoden = {};      // wie er in het water doodging en door wie: { soort: { speler, ander } } — telt mee in de populatie
     this.spelerDoden = 0;    // door de speler gedode cellen (stekel, gif, opslokken)
+    this.spelerHappen = 0;   // cellen die de speler van een ander lichaam afbeet
+    this.spelerVerloren = []; // net verloren cellen van het eigen lichaam: [bron] — main.js leest dit uit
+    this.bereik = 1;         // hoeveel zee er in beeld is (1 / zoom): een groot lichaam ziet meer, de bubbel groeit mee
+    // een zee op lichaamsschaal: voor een lichaam zijn de wolken voller
+    this.rijk = player.multi ? 1 + 0.12 * (player.multi.plan.length - 1) : 1;
     this.mergeTimer = 0;
     this.topupTimer = 0;
     this.aiSpawnTimer = 0;
@@ -63,7 +69,7 @@ export class World {
     for (const sp of rivalen(this.speciesState)) {
       const n = this.doelAantal(sp);
       // wie jaagt begint ver weg: een nieuw leven start niet met een stekel in je rug
-      const dichtbij = sp.st.gedrag.agressie > 0.35 ? 850 : 420;
+      const dichtbij = sp.st.gedrag.agressie > 0.35 ? 850 : lichaamVan(sp.st) ? 600 : 420;
       for (let i = 0; i < n; i++) this.spawnAI(sp, rand(dichtbij, LIVE_R * 0.95));
     }
     // ijzerbrokken in ijzerrijke patches (vooral bron/diepzee — voedsel in het donker)
@@ -74,7 +80,7 @@ export class World {
   spawnChunk(overal = false) {
     const p = this.player;
     const a = rand(0, TAU);
-    const d = overal ? Math.sqrt(rand(0, 1)) * LIVE_R : rand(SPAWN_MIN, LIVE_R);
+    const d = (overal ? Math.sqrt(rand(0, 1)) * LIVE_R : rand(SPAWN_MIN, LIVE_R)) * this.bereik;
     this.chunks.push({
       x: p.x + Math.cos(a) * d, y: p.y + Math.sin(a) * d,
       amount: CONSTANTS.CHUNK_AMOUNT * rand(0.7, 1.2),
@@ -85,11 +91,22 @@ export class World {
   }
 
   // Hoeveel cellen van deze soort zwemmen er rond? Naar populatie, met een plafond voor het geheel.
+  // Een soort met een lichaam telt in cellen (biomassa): er zwemmen dus minder individuen rond.
   doelAantal(sp) {
-    const wil = s => clamp(Math.round(((s.st.populaties[this.patchId] || 0) / 30) * this.diff.predators), 0, 9);
-    let totaal = 0;
-    for (const s of rivalen(this.speciesState)) totaal += wil(s);
+    const wil = s => {
+      const pop = s.st.populaties[this.patchId] || 0;
+      const lijf = lichaamVan(s.st);
+      if (!lijf) return clamp(Math.round((pop / 30) * this.diff.predators), 0, 9);
+      return pop > 0 ? clamp(Math.round(pop / (30 * Math.max(1, lijf.plan.length / 3)) * this.diff.predators), 1, 3) : 0;
+    };
+    let totaal = 0, lijfcellen = 0;
+    for (const s of rivalen(this.speciesState)) {
+      const lijf = lichaamVan(s.st);
+      if (lijf) lijfcellen += wil(s) * lijf.plan.length; else totaal += wil(s);
+    }
     const n = wil(sp);
+    const lijf = lichaamVan(sp.st);
+    if (lijf) return lijfcellen > MAX_LIJFCELLEN ? Math.max(n > 0 ? 1 : 0, Math.floor(n * MAX_LIJFCELLEN / lijfcellen)) : n;
     return totaal > MAX_AI ? Math.max(n > 0 ? 1 : 0, Math.round(n * MAX_AI / totaal)) : n;
   }
 
@@ -97,7 +114,7 @@ export class World {
     const p = this.player;
     for (let poging = 0; poging < 8; poging++) {
       const a = rand(0, TAU);
-      const d = overal ? Math.sqrt(rand(0, 1)) * LIVE_R : rand(SPAWN_MIN, LIVE_R);
+      const d = (overal ? Math.sqrt(rand(0, 1)) * LIVE_R : rand(SPAWN_MIN, LIVE_R)) * this.bereik;
       const x = p.x + Math.cos(a) * d;
       const y = p.y + Math.sin(a) * d;
       const teDicht = this.clouds.some(c =>
@@ -105,8 +122,8 @@ export class World {
       if (teDicht) continue;
       this.clouds.push({
         comp, x, y,
-        amount: rand(this.diff.cloudMin, this.diff.cloudMax) * (comp === 'glucose' ? CONSTANTS.GLUCOSE_CLOUD_SCALE : 1),
-        r: rand(85, 150),
+        amount: rand(this.diff.cloudMin, this.diff.cloudMax) * (comp === 'glucose' ? CONSTANTS.GLUCOSE_CLOUD_SCALE : 1) * this.rijk,
+        r: rand(85, 150) * Math.sqrt(Math.min(2, this.rijk)),
         seed: Math.random() * 10,
         variant: (Math.random() * 4) | 0,
       });
@@ -117,11 +134,14 @@ export class World {
   spawnAI(sp, afstand = null) {
     const st = sp.st;
     const a = rand(0, TAU);
-    const d = afstand ?? rand(SPAWN_MIN, LIVE_R * 0.95);
+    const d = afstand ?? rand(SPAWN_MIN, LIVE_R * 0.95) * this.bereik;
+    const lijf = lichaamVan(st);
     const cell = new Cell(st.build, st.membraan,
       this.player.x + Math.cos(a) * d, this.player.y + Math.sin(a) * d, {
         species: sp.id, kleur: st.kleur, gedrag: st.gedrag, patch: this.patch, tolerance: st.tolerance,
-        colonySize: 1 + Math.min(3, st.build.bindingAgent || 0),
+        colonySize: lijf ? 1 : 1 + Math.min(3, st.build.bindingAgent || 0),
+        // een lichaam zwemt in alle groeistadia rond: de helft is volgroeid, de rest onderweg
+        multi: lijf, stadium: lijf ? (Math.random() < 0.5 ? lijf.plan.length : 1 + Math.floor(Math.random() * lijf.plan.length)) : 1,
       });
     cell.comp.atp = cell.stats.storage;
     cell.comp.glucose = cell.stats.storage;
@@ -151,15 +171,15 @@ export class World {
       c.y += cur.y * 0.35 * dt;
       if (c.amount < 0.3) c.amount -= dt * 0.07; // bijna-lege husks lossen op
     }
-    this.clouds = this.clouds.filter(c => c.amount > 0.05 && dist(c.x, c.y, p.x, p.y) < DESPAWN_R);
+    this.clouds = this.clouds.filter(c => c.amount > 0.05 && dist(c.x, c.y, p.x, p.y) < DESPAWN_R * this.bereik);
 
     // bijvullen in de ring buiten beeld
     this.topupTimer += dt;
     if (this.topupTimer > 0.6) {
       this.topupTimer = 0;
       for (const [comp, rijkdom] of Object.entries(this.patch.clouds)) {
-        const doel = Math.round(rijkdom * this.diff.cloudDensity);
-        const nu = this.clouds.filter(c => c.comp === comp).length;
+        const doel = Math.round(rijkdom * this.diff.cloudDensity * Math.pow(this.bereik, 1.5));
+        const nu = this.clouds.filter(c => c.comp === comp && !c.karkas).length;
         for (let i = nu; i < doel; i++) this.spawnCloud(comp);
       }
     }
@@ -176,8 +196,12 @@ export class World {
             const tot = a.amount + b.amount;
             a.x = (a.x * a.amount + b.x * b.amount) / tot;
             a.y = (a.y * a.amount + b.y * b.amount) / tot;
-            a.amount = Math.min(tot, a.comp === 'glucose' ? 3.2 * CONSTANTS.GLUCOSE_CLOUD_SCALE : 3.2);
-            a.r = Math.min(Math.sqrt(a.r * a.r + b.r * b.r), 200);
+            // een karkas is een berg voedsel: die mag groter worden dan een gewone wolk
+            const karkas = a.karkas || b.karkas;
+            const top = (karkas ? 14 : 3.2 * this.rijk) * (a.comp === 'glucose' ? CONSTANTS.GLUCOSE_CLOUD_SCALE : 1);
+            a.amount = Math.min(tot, top);
+            a.r = Math.min(Math.sqrt(a.r * a.r + b.r * b.r), karkas ? 260 : 200 * Math.sqrt(Math.min(2, this.rijk)));
+            if (karkas) a.karkas = true;
             b.amount = 0;
           }
         }
@@ -198,9 +222,8 @@ export class World {
         if (!COMPOUNDS[c.comp].stored) continue;
         const dd = dist(cell.x, cell.y, c.x, c.y);
         if (dd < c.r + cell.stats.radius * 0.7) {
-          // meer cellen = meer membraan om mee op te nemen
-          const oppervlak = 1 + 0.4 * ((cell.multi ? cell.grown : cell.colonySize) - 1);
-          const rate = this.diff.absorb * cell.stats.absorptie * oppervlak * dt;
+          // meer cellen = meer membraan om mee op te nemen; een uitgespreid lichaam nog wat meer
+          const rate = this.diff.absorb * cell.stats.absorptie * cell.stats.oppervlak * dt;
           const opname = Math.min(c.amount, rate);
           const ruimte = cell.stats.storage - (cell.comp[c.comp] || 0);
           const echt = clamp(opname, 0, Math.max(0, ruimte));
@@ -230,7 +253,7 @@ export class World {
     }
 
     // ijzerbrokken: lege opruimen, ver weg opruimen, bijvullen in de ring
-    this.chunks = this.chunks.filter(k => k.amount > 0.05 && dist(k.x, k.y, p.x, p.y) < DESPAWN_R);
+    this.chunks = this.chunks.filter(k => k.amount > 0.05 && dist(k.x, k.y, p.x, p.y) < DESPAWN_R * this.bereik);
     if (this.chunkDoel > 0 && this.chunks.length < this.chunkDoel && Math.random() < dt * 0.4) this.spawnChunk();
 
     // ── gifwolken: diffunderen, vervagen, schade toebrengen ──
@@ -245,33 +268,55 @@ export class World {
         // immuniteit voor eigen gif (zoals bacteriën hun eigen bacteriocines)
         const eigen = cell.isPlayer ? 'player' : cell.species;
         if (eigen && eigen === p.owner) continue;
-        if (dist(cell.x, cell.y, p.x, p.y) > p.r + cell.stats.radius * 0.5) continue;
+        if (dist(cell.x, cell.y, p.x, p.y) > p.r + cell.stats.radius * (cell.multi ? 1 : 0.5)) continue;
         const dmg = CONSTANTS.TOXIN_DAMAGE * p.strength * dt / (cell.stats.mem.toxine || 1);
-        cell.dader = p.owner;
-        cell.takeDamage(dmg, 'toxine');
+        if (!cell.multi) { cell.dader = p.owner; cell.takeDamage(dmg, 'toxine'); continue; }
+        // een lichaam: alleen de cellen die in de wolk liggen
+        for (const q of cell.celPlekken()) {
+          if (cell.dood) break;
+          if (!cell.levend[q.i] || dist(q.x, q.y, p.x, p.y) > p.r + cell.stats.celStraal * 0.5) continue;
+          cell.dader = p.owner;
+          cell.takeDamage(dmg, 'toxine', q.i);
+        }
       }
     }
-    this.toxins = this.toxins.filter(p => p.strength > 0.04 && dist(p.x, p.y, this.player.x, this.player.y) < DESPAWN_R);
+    this.toxins = this.toxins.filter(p => p.strength > 0.04 && dist(p.x, p.y, this.player.x, this.player.y) < DESPAWN_R * this.bereik);
     if (this.toxins.length > 40) this.toxins.splice(0, this.toxins.length - 40); // veiligheidscap
 
-    // botsingen: pilusschade en opslokken
+    // botsingen: pilusschade, opslokken en happen. Een lichaam botst per cel: wat je raakt is
+    // de cel die er zit, en alleen een cel met een stekel steekt.
     const levend = this.cells.filter(c => !c.dood);
     for (let i = 0; i < levend.length; i++) {
       for (let j = i + 1; j < levend.length; j++) {
         const a = levend[i], b = levend[j];
+        if (a.dood || b.dood) continue;
         if (a.species && a.species === b.species) continue;
-        const dd = dist(a.x, a.y, b.x, b.y);
-        const overlap = a.stats.radius + b.stats.radius - dd;
-        if (overlap > 0) {
-          const nx = (b.x - a.x) / (dd || 1), ny = (b.y - a.y) / (dd || 1);
-          a.x -= nx * overlap * 0.3; a.y -= ny * overlap * 0.3;
-          b.x += nx * overlap * 0.3; b.y += ny * overlap * 0.3;
-          if (a.stats.pili > 0) { b.dader = a.isPlayer ? 'player' : a.species; b.takeDamage(11 * a.stats.pili * dt, 'pilus'); }
-          if (b.stats.pili > 0) { a.dader = b.isPlayer ? 'player' : b.species; a.takeDamage(11 * b.stats.pili * dt, 'pilus'); }
-          this.tryEngulf(a, b, dt);
-          this.tryEngulf(b, a, dt);
-        }
+        const r = this.raak(a, b);
+        if (!r) continue;
+        a.x -= r.nx * r.overlap * 0.3; a.y -= r.ny * r.overlap * 0.3;
+        b.x += r.nx * r.overlap * 0.3; b.y += r.ny * r.overlap * 0.3;
+        const pa = a.multi ? a.celPili(r.ia) : a.stats.pili;
+        const pb = b.multi ? b.celPili(r.ib) : b.stats.pili;
+        if (pa > 0) { b.dader = a.isPlayer ? 'player' : a.species; b.takeDamage(11 * pa * dt, 'pilus', r.ib); }
+        if (pb > 0 && !b.dood) { a.dader = b.isPlayer ? 'player' : b.species; a.takeDamage(11 * pb * dt, 'pilus', r.ia); }
+        this.tryEngulf(a, b, dt, r.ib);
+        this.tryEngulf(b, a, dt, r.ia);
       }
+    }
+
+    // verloren lichaamscellen: wat gedood is (niet opgegeten of verhongerd) blijft als karkas liggen
+    for (const cell of this.cells) {
+      if (!cell.multi || !cell.verlorenNu.length) continue;
+      for (const v of cell.verlorenNu) {
+        if (v.bron !== 'hap' && v.bron !== 'opgeslokt' && v.bron !== 'honger') {
+          const basis = { x: v.x, y: v.y, seed: Math.random() * 10, karkas: true };
+          this.clouds.push({ comp: 'glucose', ...basis, amount: v.hexen * CONSTANTS.CARCASS_GLUCOSE_PER_HEX, r: 80, variant: (Math.random() * 4) | 0 });
+          this.clouds.push({ comp: 'ammonia', ...basis, x: v.x + 22, amount: v.hexen * CONSTANTS.CARCASS_BUILDING_PER_HEX, r: 60, variant: (Math.random() * 4) | 0 });
+          this.clouds.push({ comp: 'phosphates', ...basis, x: v.x - 22, amount: v.hexen * CONSTANTS.CARCASS_BUILDING_PER_HEX, r: 60, variant: (Math.random() * 4) | 0 });
+        }
+        if (cell.isPlayer) this.spelerVerloren.push(v.bron);
+      }
+      cell.verlorenNu.length = 0;
     }
 
     // dode cellen worden voedselwolken
@@ -281,8 +326,10 @@ export class World {
         // gedood door een andere cel (niet verhongerd): dat gaat van de populatie af
         if (cell.species && cell.dader && cell.doodsoorzaak !== 'honger') {
           const z = this.zeeDoden[cell.species] || (this.zeeDoden[cell.species] = { speler: 0, ander: 0 });
-          if (cell.dader === 'player') { z.speler++; this.spelerDoden++; } else z.ander++;
+          const telt = cell.multi ? Math.max(1, Math.round(cell.multi.plan.length / 3)) : 1; // een heel lichaam is meer dan één cel
+          if (cell.dader === 'player') { z.speler += telt; this.spelerDoden++; } else z.ander += telt;
         }
+        if (cell.multi) continue; // de cellen van een lichaam zijn hierboven al karkas geworden
         const basis = { x: cell.x, y: cell.y, seed: Math.random() * 10 };
         this.clouds.push({ comp: 'glucose', ...basis, amount: 0.8, r: 70, variant: (Math.random() * 4) | 0 });
         this.clouds.push({ comp: 'ammonia', ...basis, x: cell.x + 26, amount: 0.6, r: 60, variant: (Math.random() * 4) | 0 });
@@ -292,7 +339,7 @@ export class World {
 
     // opruimen: dood en opgeruimd, of te ver achtergebleven
     this.cells = this.cells.filter(c =>
-      c.isPlayer || (!(c.dood && c.opgeruimd) && dist(c.x, c.y, p.x, p.y) < DESPAWN_R));
+      c.isPlayer || (!(c.dood && c.opgeruimd) && dist(c.x, c.y, p.x, p.y) < DESPAWN_R * this.bereik));
 
     // AI-soorten op sterkte houden (max één spawn per 1,2 s)
     this.aiSpawnTimer += dt;
@@ -325,10 +372,69 @@ export class World {
     return true;
   }
 
-  tryEngulf(groot, klein, dt) {
-    if (groot.stats.hexCount < klein.stats.hexCount * CONSTANTS.ENGULF_SIZE_RATIO) return;
+  // Raken a en b elkaar? Geeft de diepste overlap, de richting van a naar b en — bij een
+  // lichaam — welke cel het is (ia, ib; -1 voor een losse cel).
+  raak(a, b) {
+    const dd = dist(a.x, a.y, b.x, b.y);
+    if (dd > a.stats.radius + b.stats.radius) return null;
+    if (!a.multi && !b.multi) {
+      return { overlap: a.stats.radius + b.stats.radius - dd, nx: (b.x - a.x) / (dd || 1), ny: (b.y - a.y) / (dd || 1), ia: -1, ib: -1 };
+    }
+    const A = a.multi ? a.celPlekken() : [{ i: -1, x: a.x, y: a.y }];
+    const B = b.multi ? b.celPlekken() : [{ i: -1, x: b.x, y: b.y }];
+    const ra = a.multi ? a.stats.celStraal : a.stats.radius, rb = b.multi ? b.stats.celStraal : b.stats.radius;
+    let beste = null, diepst = 0;
+    for (const p of A) {
+      for (const q of B) {
+        const d = dist(p.x, p.y, q.x, q.y);
+        if (ra + rb - d > diepst) {
+          diepst = ra + rb - d;
+          beste = { overlap: diepst, nx: (q.x - p.x) / (d || 1), ny: (q.y - p.y) / (d || 1), ia: p.i, ib: q.i };
+        }
+      }
+    }
+    return beste;
+  }
+
+  // ik = de cel van `klein` waar `groot` tegenaan zit (bij een lichaam)
+  tryEngulf(groot, klein, dt, ik = -1) {
+    if (groot.dood || klein.dood) return;
     if (groot.stats.mem.fysiek > 1.05) return; // celwanden kunnen niet opslokken
     if (groot.isPlayer && !groot.engulfing) return; // speler moet actief opslokken (AI blijft automatisch)
+    const lijf = klein.multi && klein.grown >= 2;
+    if (lijf) {
+      // Een lichaam slik je niet heel in: je bijt de cel af waar je bek op zit. Het lichaam leeft door.
+      if (ik < 0 || !klein.levend[ik]) return;
+      if (groot.stats.hexCount < klein.celHexen(ik) * CONSTANTS.ENGULF_SIZE_RATIO) return;
+      if (!groot.isPlayer && (groot.gedrag.agressie <= 0.35 || groot.kauwt > 0)) return;
+      if (klein.isPlayer && groot.moe > 0) return; // wie net gebeten heeft of moe is laat je even met rust
+      if (!klein.hapT) klein.hapT = {};
+      klein.hapT[ik] = (klein.hapT[ik] || 0) + dt;
+      klein.celFlits[ik] = Math.max(klein.celFlits[ik], 0.5);
+      if (klein.hapT[ik] < CONSTANTS.BITE_SECONDS) return;
+      klein.hapT[ik] = 0;
+      const hexen = klein.celHexen(ik);
+      klein.dader = groot.isPlayer ? 'player' : groot.species;
+      klein.verliesCel(ik, 'hap');
+      groot.digesting.push({
+        glucose: hexen * CONSTANTS.BITE_GLUCOSE_PER_HEX,
+        ammonia: hexen * CONSTANTS.PREY_BUILDING_PER_HEX, phosphates: hexen * CONSTANTS.PREY_BUILDING_PER_HEX,
+        toughness: klein.stats.mem.fysiek,
+      });
+      if (groot.isPlayer) { this.spelerEngulfs++; this.spelerHappen++; }
+      else {
+        // eerst kauwen, en daarbij afstand nemen: wie gebeten is krijgt tijd om weg te komen
+        groot.kauwt = 3.5;
+        groot.kauwVan = { x: klein.x, y: klein.y };
+        if (klein.isPlayer) groot.moe = Math.max(groot.moe || 0, this.diff.hapRust || 28); // een jager die gegeten heeft laat je een tijd met rust
+      }
+      return;
+    }
+    if (groot.stats.hexCount < klein.stats.hexCount * CONSTANTS.ENGULF_SIZE_RATIO) return;
+    // een lichaam van een rivaal slokt alleen als het een jager is; een drijvende mat doet niets
+    if (!groot.isPlayer && groot.multi && groot.gedrag.agressie <= 0.35) return;
+    // en een jager die net van jou gegeten heeft slokt je laatste cel er niet achteraan
+    if (klein.isPlayer && groot.multi && groot.moe > 0) return;
     klein.engulfProgress = (klein.engulfProgress || 0) + dt;
     if (klein.engulfProgress > 1.6) {
       klein.dader = groot.isPlayer ? 'player' : groot.species;
@@ -347,22 +453,32 @@ export class World {
     }
   }
 
+  // Heel inslikken kan alleen bij een losse cel (of een lichaam dat nog maar één cel is).
   kanSlokken(groot, klein) {
+    if (klein.multi && klein.grown >= 2) return false;
     return groot.stats.mem.fysiek <= 1.05 && groot.stats.hexCount >= klein.stats.hexCount * CONSTANTS.ENGULF_SIZE_RATIO;
+  }
+
+  // Een cel van een lichaam afbijten.
+  kanHappen(a, b) {
+    return !!b.multi && b.grown >= 2 && a.stats.mem.fysiek <= 1.05 && a.stats.hexCount >= b.stats.hexPerCel * CONSTANTS.ENGULF_SIZE_RATIO;
   }
 
   // Kan a deze b kwaad doen? Daar vlucht b voor.
   bedreigt(a, b) {
-    if (this.kanSlokken(a, b)) return true;
-    if (a.stats.pili > 0 && a.stats.hexCount >= b.stats.hexCount * 0.8) return true;
+    if (this.kanSlokken(a, b)) return !a.multi || a.isPlayer || a.gedrag.agressie > 0.35;
+    if (this.kanHappen(a, b) && (a.isPlayer || a.gedrag.agressie > 0.35)) return true;
+    if (a.stats.pili > 0 && a.stats.hexCount >= (b.multi ? b.stats.hexPerCel : b.stats.hexCount) * 0.8) return true;
     return !a.isPlayer && this.heeftGif(a) && a.gedrag.agressie > 0.5;
   }
 
   // Kan a deze b aan? Daar jaagt a op.
   kanAan(a, b) {
-    if (this.kanSlokken(a, b)) return true;
-    if (a.stats.pili > 0 && b.stats.hexCount <= a.stats.hexCount * 1.3 && !(b.stats.pili > a.stats.pili)) return true;
-    return this.heeftGif(a) && (a.comp.toxin || 0) >= CONSTANTS.TOXIN_RELEASE_COST && b.stats.hexCount <= a.stats.hexCount * 2;
+    if (this.kanSlokken(a, b) || this.kanHappen(a, b)) return true;
+    // een stekel: op een losse cel van ongeveer zijn maat, of op de cellen van een lichaam (knabbelen aan de rand)
+    const maat = b.multi ? b.stats.hexPerCel <= a.stats.hexCount * 2 : b.stats.hexCount <= a.stats.hexCount * 1.3;
+    if (a.stats.pili > 0 && maat && !(b.stats.pili > a.stats.pili)) return true;
+    return this.heeftGif(a) && (a.comp.toxin || 0) >= CONSTANTS.TOXIN_RELEASE_COST && (b.multi ? b.stats.hexPerCel : b.stats.hexCount) <= a.stats.hexCount * 2;
   }
 
   // Mag deze cel nu achter de speler aan? Jagers jagen op alles, maar niet met z'n allen op jou:
@@ -386,6 +502,7 @@ export class World {
     const g = cell.gedrag;
     let tx = 0, ty = 0, bezig = false;
     if (cell.moe > 0) cell.moe -= dt;
+    if (cell.kauwt > 0) cell.kauwt -= dt;
     let jaagtOpSpeler = false;
 
     // 1 · gevaar: weg van de dichtstbijzijnde cel die hem kan doden
@@ -396,13 +513,19 @@ export class World {
       const d = dist(cell.x, cell.y, ander.x, ander.y) - ander.stats.radius;
       if (d < gd && this.bedreigt(ander, cell)) { gd = d; gevaar = ander; }
     }
-    if (gevaar && g.angst >= g.agressie * 0.6) {
+    // een lichaam dat drijft (een mat) kan niet vluchten: het blijft liggen en wordt afgegraasd
+    if (gevaar && g.angst >= g.agressie * 0.6 && !(cell.multi && g.activiteit < 0.25)) {
       tx = cell.x - gevaar.x; ty = cell.y - gevaar.y; bezig = true;
     }
 
-    // 2 · jacht: naar de dichtstbijzijnde cel die hij aankan
+    // 1b · net een hap genomen: wegzwemmen van het lichaam waar hij uit beet
+    if (!bezig && cell.kauwt > 0 && cell.kauwVan) {
+      tx = cell.x - cell.kauwVan.x; ty = cell.y - cell.kauwVan.y; bezig = true;
+    }
+
+    // 2 · jacht: naar de dichtstbijzijnde cel die hij aankan. Een lichaam merkt prooi van verder op.
     if (!bezig && g.agressie > 0.35) {
-      const bereik = 240 + 330 * g.agressie;
+      const bereik = 240 + 330 * g.agressie + (cell.multi ? cell.stats.radius * 2.5 : 0);
       let doel = null, beste = bereik;
       for (const ander of this.cells) {
         if (ander === cell || ander.dood || ander.species === cell.species) continue;
@@ -421,6 +544,20 @@ export class World {
     }
     cell.opSpeler = jaagtOpSpeler;
     if (!jaagtOpSpeler && cell.jaagT > 0) cell.jaagT = Math.max(0, cell.jaagT - dt * 0.5);
+
+    // 2b · Een lichaam dat jaagt ruikt andere lichamen van ver en trekt erheen (nog geen jacht: die
+    // begint pas dichtbij). Suikerwolken voeden hem niet. Is hij moe of net gevoed, dan laat hij jou
+    // links liggen.
+    if (!bezig && cell.multi && g.agressie > 0.5) {
+      let spoor = null, sd = 1e9;
+      for (const ander of this.cells) {
+        if (ander === cell || ander.dood || ander.species === cell.species || !this.kanHappen(cell, ander)) continue;
+        if (ander.isPlayer && (cell.moe > 0 || this.t < 8)) continue;
+        const d = dist(cell.x, cell.y, ander.x, ander.y);
+        if (d < sd) { sd = d; spoor = ander; }
+      }
+      if (spoor) { tx = spoor.x - cell.x; ty = spoor.y - cell.y; bezig = true; }
+    }
 
     // 3 · honger: naar voedsel dat hij kan gebruiken
     if (!bezig && cell.comp.glucose < cell.stats.storage * (0.25 + 0.3 * g.activiteit)) {
@@ -518,7 +655,8 @@ export class World {
     for (const cell of this.cells) {
       if (cell.dood || cell.isPlayer) continue;
       const sx = cell.x - cam.x + w / 2, sy = cell.y - cam.y + h / 2;
-      if (sx < -200 || sy < -200 || sx > w + 200 || sy > h + 200) continue;
+      const rand = 200 + (cell.multi ? cell.stats.radius : 0); // een lang lichaam steekt verder uit dan één cel
+      if (sx < -rand || sy < -rand || sx > w + rand || sy > h + rand) continue;
       cell.draw(ctx, t);
     }
     if (!this.player.dood) this.player.draw(ctx, t);
@@ -585,14 +723,16 @@ export class World {
   // Wat is er vlakbij de speler? Voor de uitleg die op gebeurtenissen reageert.
   omgeving() {
     const p = this.player;
-    const uit = { prooi: false, jager: false, groter: false, ijzer: false };
+    const uit = { prooi: false, jager: false, groter: false, ijzer: false, lijf: false, hap: false };
     for (const c of this.cells) {
       if (c === p || c.dood) continue;
       const d = dist(p.x, p.y, c.x, c.y);
-      if (d > 320) continue;
-      if (p.stats.hexCount >= c.stats.hexCount * CONSTANTS.ENGULF_SIZE_RATIO && p.stats.mem.fysiek <= 1.05) uit.prooi = true;
-      if (c.gedrag.agressie > 0.35 && (c.stats.pili > 0 || this.heeftGif(c))) uit.jager = true;
-      if (c.stats.hexCount >= p.stats.hexCount * CONSTANTS.ENGULF_SIZE_RATIO && c.stats.mem.fysiek <= 1.05) uit.groter = true;
+      if (d > (c.multi ? 520 : 320)) continue;
+      if (this.kanSlokken(p, c)) uit.prooi = true;
+      if (c.gedrag.agressie > 0.35 && (c.stats.pili > 0 || this.heeftGif(c) || this.kanHappen(c, p))) uit.jager = true;
+      if (this.kanSlokken(c, p) && (!c.multi || c.gedrag.agressie > 0.35)) uit.groter = true;
+      if (c.multi && c.grown >= 2 && d < 520) uit.lijf = true;
+      if (this.kanHappen(p, c)) uit.hap = true;
     }
     for (const k of this.chunks) if (dist(p.x, p.y, k.x, k.y) < 380) uit.ijzer = true;
     return uit;

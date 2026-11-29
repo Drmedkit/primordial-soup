@@ -1,6 +1,8 @@
 // Losse regels die de speelbot niet betrouwbaar raakt — endosymbiose, de planeet, de rivalen
 // (niches, gerichte mutaties, nieuwe soorten, uitsterven, gedrag in het water, wat je doodt telt mee),
-// verhuizen, redding bij uitsterven, een oude save, de sandbox-link, en dat de voorspelling klopt met het zwemmen.
+// verhuizen, redding bij uitsterven, een oude save, de sandbox-link, dat de voorspelling klopt met het zwemmen,
+// en de meercellige zee: een lichaam van losse cellen (hap, losraken, honger, teruggroeien), rivalen met een
+// lichaam (recepten, de sprong, bijten en gebeten worden) en de laatste stappen van de reis.
 // Needs Playwright (npm i playwright) and the game served locally:
 //   node tools/serve.cjs            → http://127.0.0.1:5480
 // Chrome is started muted and headless. Set OERSOEP_URL to test another address.
@@ -251,6 +253,283 @@ const ok = (naam, cond, extra = '') => uit.push(`${cond ? 'OK  ' : 'FOUT'} ${naa
   await page.waitForTimeout(1200);
   r = await page.evaluate(() => ({ slot: document.querySelectorAll('.organel-kaart.slot').length, kaarten: document.querySelectorAll('.organel-kaart').length, editor: document.getElementById('editor').classList.contains('open') }));
   ok('sandbox: geen vergrendelde organellen', r.editor && r.slot === 0 && r.kaarten === 19, JSON.stringify(r));
+
+  // ═══════════ de meercellige zee ═══════════
+  const LIJF = `
+    const cel = extra => [{ id: 'nucleus', q: 0, r: 0 }, { id: 'cytoplasm', q: 2, r: -1 }, { id: 'bindingAgent', q: -2, r: 1 }, ...extra];
+    const wacht = ms => new Promise(res => setTimeout(res, ms));
+    const groeiVol = async p => { for (let i = 0; i < 25 && !p.lichaamVol(); i++) { p.groeiProgress = 1; p.comp.atp = p.stats.storage; await wacht(50); } };
+    const K = { nucleus: 1, bindingAgent: 1 };
+    const BEK = { vorm: 'bek', types: [
+      { build: { ...K, cytoplasm: 2, lysosome: 1 }, n: 3, plek: 'voor' },
+      { build: { ...K, cytoplasm: 1, mitochondrion: 2 }, n: 3, plek: 'midden' },
+      { build: { ...K, cytoplasm: 1, flagellum: 2 }, n: 2, plek: 'achter' }] };
+    const MAT = { vorm: 'mat', types: [
+      { build: { ...K, cytoplasm: 1, chloroplast: 2 }, n: 5, plek: 'midden' },
+      { build: { ...K, cytoplasm: 1, mitochondrion: 1 }, n: 2, plek: 'achter' }] };
+    const SPIRAAL = [[0, 0], [1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1], [1, -1], [2, -1], [2, 0], [1, 1], [0, 2], [-1, 2], [-2, 2], [-2, 1], [-2, 0]];
+    const groenLijf = n => ({
+      types: [
+        { kleur: '#45ffc7', layout: cel([{ id: 'chloroplast', q: 2, r: 0 }, { id: 'chloroplast', q: -2, r: 0 }, { id: 'chloroplast', q: 1, r: 1 }]) },
+        { kleur: '#ffd970', layout: cel([{ id: 'mitochondrion', q: 2, r: 0 }, { id: 'mitochondrion', q: -2, r: 0 }]) },
+        { kleur: '#ff8f7a', layout: cel([{ id: 'flagellum', q: 2, r: 0 }, { id: 'flagellum', q: -2, r: 0 }]) },
+      ],
+      plan: SPIRAAL.slice(0, n).map(([q, r], i) => ({ t: i % 5 === 4 ? 2 : i % 2, q, r })),
+    });`;
+  const lijf = code => page.evaluate(`(async () => { ${LIJF}\n${code} })()`);
+
+  await page.goto(BASE + '?debug#start', { waitUntil: 'load' });
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForTimeout(900);
+
+  // ── een lichaam van losse cellen: hap, reserves, losraken, teruggroeien ──
+  r = await lijf(`
+    const s = window.__spel, O = window.__oersoep;
+    const { bodyStats } = await import('./js/cell.js');
+    s.multi = {
+      types: [
+        { kleur: '#45ffc7', layout: cel([{ id: 'chloroplast', q: 2, r: 0 }, { id: 'mitochondrion', q: -2, r: 0 }]) },
+        { kleur: '#ffd970', layout: cel([{ id: 'mitochondrion', q: 2, r: 0 }, { id: 'mitochondrion', q: -2, r: 0 }]) },
+        { kleur: '#ff8f7a', layout: cel([{ id: 'pilus', q: 2, r: 0 }]) },
+      ],
+      // een T: een rij van vijf en een steel van drie; de nek (cel 6) weg = de steel valt mee af
+      plan: [[0, 0], [1, 0], [-1, 0], [2, 0], [-2, 0], [0, 1], [-1, 2], [-1, 3]].map(([q, r], i) => ({ t: i >= 6 ? 2 : i % 2, q, r })),
+    };
+    s.planeet.zuurstof = 1;
+    O.startGeneratie();
+    const p = s.player, w = s.world;
+    w.cells = [p]; w.clouds = [];
+    const start = p.grown;
+    await groeiVol(p);
+    const vol = p.grown;
+    p.comp.atp = p.stats.storage; p.comp.glucose = p.stats.storage;
+    const capVoor = p.stats.storage, gluVoor = p.comp.glucose, hpVoor = p.hp;
+    const plekVoor = p.celPlekken().find(c => c.i === 0);
+    p.verliesCel(4, 'hap');
+    const plekNa = p.celPlekken().find(c => c.i === 0);
+    await wacht(250);
+    const hap = { grown: p.grown, cap: p.stats.storage / capVoor, glu: p.comp.glucose / gluVoor, hp: hpVoor - p.hp, verschoof: Math.hypot(plekNa.x - plekVoor.x, plekNa.y - plekVoor.y), tag: document.getElementById('kolonie-label').textContent, rood: document.getElementById('kolonie-label').classList.contains('gewond'), balk: document.getElementById('deling-label').textContent };
+    // de cijfers zijn die van de levende cellen
+    const zelf = bodyStats(s.multi, s.membraan, w.patchLive, s.tolerance, p.levend);
+    const klopt = Math.abs(zelf.atpIn - p.stats.atpIn) < 1e-6 && zelf.hexCount === p.stats.hexCount && p.stats.maxHp === 50 * p.grown;
+    p.verliesCel(5, 'pilus');
+    await wacht(250);
+    const nek = { grown: p.grown, levend: p.levend.map(x => (x ? 1 : 0)).join(''), karkas: w.clouds.filter(c => c.karkas).length, dood: p.dood };
+    await groeiVol(p);
+    await wacht(1300);
+    return { start, vol, hap, klopt, nek, terug: { grown: p.grown, hersteld: p.hersteld, mijlpaal: s.voortgang.mijlpalen.includes('herstel'), les: s.unlocked.includes('groot') } };
+  `);
+  ok('lichaam: een hap kost één cel en zijn deel van de reserves, het lichaam blijft liggen',
+    r.start === 1 && r.vol === 8 && r.hap.grown === 7 && Math.abs(r.hap.cap - r.hap.glu) < 0.01 && r.hap.cap < 0.95 && r.hap.hp === 50 && r.hap.verschoof < 0.5 && r.hap.tag === '⬡ 7/8' && r.hap.rood && r.hap.balk === 'GROW' && r.klopt, JSON.stringify(r.hap));
+  ok('lichaam: wat losraakt valt af en blijft als karkas liggen', r.nek.grown === 4 && r.nek.levend === '11110000' && r.nek.karkas === 9 && !r.nek.dood, JSON.stringify(r.nek));
+  ok('lichaam: groeit terug in de volgorde van het plan → reisstap en Codex-les', r.terug.grown === 8 && r.terug.hersteld && r.terug.mijlpaal && r.terug.les, JSON.stringify(r.terug));
+
+  // ── honger: zonder ATP geeft een lichaam cellen op, de laatste eerst, en sterft pas bij de laatste ──
+  r = await lijf(`
+    const s = window.__spel, p = s.player, w = s.world;
+    w.zonPiek = 0; w.clouds = []; w.cells = [p];
+    p.comp.atp = 0; p.comp.glucose = 0; p.digesting = [];
+    const t0 = s.eff.tijd;
+    window.__turbo = 4;
+    const stappen = [];
+    for (let i = 0; i < 70 && s.status === 'zwemmen'; i++) { await wacht(300); w.clouds = []; stappen.push(p.levend.map(x => (x ? 1 : 0)).join('')); }
+    window.__turbo = 1;
+    const uniek = stappen.filter((x, i) => i === 0 || x !== stappen[i - 1]);
+    return { sec: +(s.eff.tijd - t0).toFixed(0), uniek, status: s.status, oorzaak: document.getElementById('dood-oorzaak').textContent.slice(0, 40), titel: document.getElementById('dood-titel').textContent };
+  `);
+  const krimpt = r.uniek.every((x, i) => i === 0 || (x.replace(/0+$/, '').indexOf('0') === -1 && x.split('1').length < r.uniek[i - 1].split('1').length));
+  ok('lichaam: honger laat het krimpen, laatste cel eerst; dood bij de laatste cel', krimpt && r.uniek.length >= 6 && r.status === 'dood' && /Starved/.test(r.oorzaak) && r.sec > 40, `${r.sec} s · ${r.uniek.slice(0, 9).join(' ')} · ${r.titel}`);
+  await page.click('#btn-opnieuw'); await page.waitForTimeout(500);
+
+  // ── recepten: elke vorm geeft een plan dat aan elkaar hangt, in elke groeistap ──
+  r = await lijf(`
+    const ae = await import('./js/autoevo.js');
+    const { lichaamStukken, bodyStats } = await import('./js/cell.js');
+    const fout = [];
+    const info = {};
+    for (const [vorm, def] of Object.entries(ae.VORMEN)) {
+      for (let n = 1; n <= Math.min(12, def.plekken.length); n++) {
+        const plan = def.plekken.slice(0, n).map(([q, r]) => ({ t: 0, q, r }));
+        if (lichaamStukken({ plan }, plan.map((_, i) => i)).length !== 1) fout.push(vorm + ' los bij ' + n);
+        if (new Set(plan.map(c => c.q + ',' + c.r)).size !== n) fout.push(vorm + ' dubbel bij ' + n);
+      }
+    }
+    for (const L of [BEK, MAT]) {
+      const st = { kleur: '#ff8866', lichaam: L };
+      const m = ae.lichaamVan(st);
+      const stats = bodyStats(m, 'single', window.__spel.world.patch, null);
+      const voor = m.plan.filter(c => L.types[c.t].plek === 'voor').map(c => c.r), achter = m.plan.filter(c => L.types[c.t].plek === 'achter').map(c => c.r);
+      info[L.vorm] = { cellen: m.plan.length, types: new Set(m.plan.map(c => c.t)).size, voorVoor: !voor.length || Math.max(...voor) <= Math.min(...achter), spreiding: +stats.spreiding.toFixed(2), zelfde: ae.lichaamVan(st) === m };
+    }
+    return { fout, info };
+  `);
+  ok('recepten: vier vormen, elk plan hangt aan elkaar; bek vooraan, zwemmers achteraan', r.fout.length === 0 && r.info.bek.cellen === 8 && r.info.bek.types === 3 && r.info.bek.voorVoor && r.info.mat.cellen === 7 && r.info.mat.zelfde, JSON.stringify(r));
+
+  // ── in het water: een bek bijt een cel van je af en laat je dan even met rust; een mat doet niets ──
+  r = await lijf(`
+    const s = window.__spel, O = window.__oersoep;
+    const { Cell } = await import('./js/cell.js');
+    const ae = await import('./js/autoevo.js');
+    s.multi = groenLijf(12); s.planeet.zuurstof = 1;
+    O.startGeneratie();
+    const p = s.player, w = s.world;
+    await groeiVol(p);
+    const maak = (L, soort, gedrag, membraan, dx) => {
+      const c = new Cell({}, membraan, p.x + dx, p.y, { species: soort, kleur: '#ff8866', gedrag, patch: w.patch, multi: ae.lichaamVan({ kleur: '#ff8866', lichaam: L }), stadium: 99 });
+      c.comp.atp = c.stats.storage; c.comp.glucose = c.stats.storage;
+      return c;
+    };
+    const bek = maak(BEK, 'tBek', { agressie: 1, angst: 0.1, activiteit: 0.8 }, 'single', 330);
+    const mat = maak(MAT, 'tMat', { agressie: 0, angst: 0.3, activiteit: 0.1 }, 'cellulose', -150);
+    w.cells = [p, bek, mat]; w.clouds = []; w.t = 20;
+    window.__turbo = 3;
+    let eersteHap = 0, rust = 0;
+    const t0 = s.eff.tijd;
+    for (let i = 0; i < 60 && s.eff.tijd - t0 < 20; i++) {
+      await wacht(100);
+      if (!eersteHap && p.verloren > 0) { eersteHap = s.eff.tijd - t0; rust = bek.moe; }
+    }
+    window.__turbo = 1;
+    const verloren = p.verloren;
+    // de uitleg komt zodra de lopende tip klaar is
+    w.cells = [p];
+    for (let i = 0; i < 40 && !s.voortgang.tips.includes('gebeten'); i++) await wacht(400);
+    return { eersteHap: +eersteHap.toFixed(1), rust: +(rust || 0).toFixed(0), verloren, leeft: !p.dood, matBeet: mat.digesting.length, tip: s.voortgang.tips.includes('gebeten'), bekGrown: bek.grown };
+  `);
+  ok('water: een bek bijt een cel af, kauwt, en laat je dan even met rust; een mat bijt niet',
+    r.eersteHap > 1 && r.eersteHap < 14 && r.rust >= 20 && r.verloren >= 1 && r.verloren <= 2 && r.leeft && r.matBeet === 0 && r.tip, JSON.stringify(r));
+
+  // ── en jij bijt terug: opslokken vasthouden tegen een lichaam kost het een cel en voedt jou ──
+  r = await lijf(`
+    const s = window.__spel, O = window.__oersoep;
+    const { Cell } = await import('./js/cell.js');
+    const ae = await import('./js/autoevo.js');
+    const p = s.player, w = s.world;
+    await groeiVol(p);
+    const mat = new Cell({}, 'cellulose', p.x, p.y - p.stats.radius - 40, { species: 'tMat', kleur: '#8fe06a', gedrag: { agressie: 0, angst: 0.3, activiteit: 0.1 }, patch: w.patch, multi: ae.lichaamVan({ kleur: '#8fe06a', lichaam: MAT }), stadium: 99 });
+    w.cells = [p, mat]; w.clouds = []; w.toxins = [];
+    const voor = mat.grown;
+    s.toetsen = { ' ': true, w: true };
+    window.__turbo = 3;
+    for (let i = 0; i < 80 && mat.grown === voor; i++) await wacht(100);
+    window.__turbo = 1;
+    s.toetsen = {};
+    // hoe lang leeft dit lichaam van één afgebeten cel? (zonder eigen voedsel: alles wat het in rust verbrandt)
+    const hap = mat.celHexen(0) * O.CONSTANTS.BITE_GLUCOSE_PER_HEX;
+    return { voor, na: mat.grown, maag: p.digesting.length, happen: w.spelerHappen + (s.happen || 0), leeft: !mat.dood, kanHappen: w.kanHappen(p, mat), heel: w.kanSlokken(p, mat), hapVoedtSec: Math.round(hap / p.stats.glucoseRust), past: hap <= p.stats.storage };
+  `);
+  ok('water: jij bijt een cel van een ander lichaam af (het leeft door, jij verteert; één hap voedt je een halve minuut)', r.na === r.voor - 1 && r.maag >= 1 && r.happen >= 1 && r.leeft && r.kanHappen && !r.heel && r.hapVoedtSec >= 30 && r.past, JSON.stringify(r));
+
+  // ── het model: ben jij een lichaam, dan komt er in jouw zee een rivaal met een lichaam bij, en die blijft ──
+  r = await lijf(`
+    const pl = await import('./js/planeet.js');
+    const ae = await import('./js/autoevo.js');
+    const totaal = b => { const t = {}; for (const c of b.plan) for (const o of b.types[c.t].layout) t[o.id] = (t[o.id] || 0) + 1; return t; };
+    const uit = [];
+    let voorAcht = 0, heel = true;
+    for (let run = 0; run < 3; run++) {
+      const planeet = pl.nieuwePlaneet();
+      const species = ae.initSpeciesState(planeet);
+      let eerste = 0, hier = 0, na = 0, regel = '', nicheMet = 0;
+      for (let g = 1; g <= 22; g++) {
+        const p = species.player;
+        const multi = g >= 9 ? groenLijf(Math.min(15, 5 + (g - 9) * 2)) : null;
+        if (multi) { p.multi = multi; p.build = totaal(multi); }
+        pl.stapPlaneet(planeet, species, 'scientist', g);
+        ae.applyPlayerGrowth(species, 'getijdenpoel', 1.3, [], planeet);
+        const rap = ae.stepGeneration(species, { patchId: 'getijdenpoel', build: p.build, zee: {}, doden: 0, multi: !!multi }, planeet);
+        const lijven = ae.rivalen(species).filter(({ st }) => st.lichaam);
+        if (lijven.length && g < 8) voorAcht++;
+        if (lijven.length && !eerste) { eerste = g; regel = rap.mutaties.find(m => /it is a body/.test(m)) || ''; }
+        if (g >= 14) { na++; if (lijven.some(({ st }) => st.populaties.getijdenpoel > 0)) hier++; }
+        for (const { st } of lijven) {
+          const N = st.lichaam.types.reduce((t, ty) => t + ty.n, 0);
+          if (N < 4 || N > 12 || !ae.lichaamVan(st) || ae.lichaamVan(st).plan.length !== N || Object.values(st.populaties).some(v => !Number.isFinite(v) || v < 0)) heel = false;
+        }
+        if (g === 22) nicheMet = (ae.nicheOverzicht(species, 'getijdenpoel', planeet).find(n => n.id === 'lijven') || { cap: 0 }).cap;
+      }
+      const aandeel = ae.spelerAandeel(species, 'getijdenpoel', planeet)[0];
+      uit.push({ eerste, hier: hier + '/' + na, niche: nicheMet, aandeel: aandeel ? aandeel.id + ' ' + Math.round(aandeel.deel * 100) + '%' : '-', regel: regel.slice(0, 150) });
+    }
+    return { uit, voorAcht, heel };
+  `);
+  ok('model: rivalen worden lichamen (niet voor generatie 8), ook in jouw zee, en ze blijven',
+    r.voorAcht === 0 && r.heel && r.uit.every(u => u.eerste >= 8 && u.eerste <= 14) && r.uit.filter(u => parseInt(u.hier) >= 7).length >= 2 && r.uit.every(u => u.niche > 20),
+    r.uit.map(u => `gen ${u.eerste} · in jouw zee ${u.hier} · niche bodies ${u.niche} · jij ${u.aandeel}`).join(' | ') + ' · ' + r.uit[0].regel);
+
+  // ── het model ziet je lichaam: het hele plan telt, niet de gemiddelde cel ──
+  r = await lijf(`
+    const pl = await import('./js/planeet.js');
+    const ae = await import('./js/autoevo.js');
+    const totaal = b => { const t = {}; for (const c of b.plan) for (const o of b.types[c.t].layout) t[o.id] = (t[o.id] || 0) + 1; return t; };
+    const planeet = pl.nieuwePlaneet(); planeet.zuurstof = 1;
+    const meet = multi => {
+      const species = ae.initSpeciesState(planeet);
+      species.player.multi = multi; species.player.build = totaal(multi);
+      const a = ae.spelerAandeel(species, 'getijdenpoel', planeet).find(x => x.id === 'licht');
+      return a ? a.deel : 0;
+    };
+    // hetzelfde aantal groene cellen: als allrounders, of als specialisten naast elkaar
+    const groen = cel([{ id: 'chloroplast', q: 2, r: 0 }, { id: 'chloroplast', q: -2, r: 0 }, { id: 'chloroplast', q: 1, r: 1 }]);
+    const alles = cel([{ id: 'chloroplast', q: 2, r: 0 }, { id: 'mitochondrion', q: -2, r: 0 }, { id: 'flagellum', q: 1, r: 1 }, { id: 'pilus', q: -1, r: -1 }]);
+    const plan = SPIRAAL.slice(0, 9);
+    const spec = meet({ types: [{ kleur: '#45ffc7', layout: groen }, { kleur: '#ffd970', layout: cel([{ id: 'mitochondrion', q: 2, r: 0 }, { id: 'mitochondrion', q: -2, r: 0 }]) }], plan: plan.map(([q, r], i) => ({ t: i < 6 ? 0 : 1, q, r })) });
+    const allround = meet({ types: [{ kleur: '#45ffc7', layout: alles }], plan: plan.map(([q, r]) => ({ t: 0, q, r })) });
+    return { spec: +spec.toFixed(3), allround: +allround.toFixed(3) };
+  `);
+  ok('model: een lichaam van specialisten houdt meer van het licht dan een lichaam van allrounders', r.spec > r.allround + 0.05 && r.spec > 0.2, JSON.stringify(r));
+
+  // ── de reis: je plek (een kwart van een voedselbron), drie zeeën, en dan het slot ──
+  r = await lijf(`
+    const s = window.__spel, O = window.__oersoep;
+    s.multi = groenLijf(15); s.planeet.zuurstof = 1; s.patchId = 'getijdenpoel';
+    s.voortgang.mijlpalen = O.REIS.map(m => m.id).filter(id => id !== 'plek' && id !== 'verspreid');
+    s.voortgang.reisKlaar = false;
+    O.startGeneratie();
+    const p = s.player;
+    await groeiVol(p);
+    const ae = await import('./js/autoevo.js');
+    const aandeel = ae.spelerAandeel(s.species, s.patchId, s.planeet)[0];
+    const hud0 = document.getElementById('reis-hud').textContent.slice(0, 40);
+    // eerst alleen in één zee: 'plek' wel, 'verspreid' niet
+    p.reproProgress = 1;
+    O.celDeelt();
+    await wacht(500);
+    const na1 = { plek: s.voortgang.mijlpalen.includes('plek'), verspreid: s.voortgang.mijlpalen.includes('verspreid'), status: s.status, rapport: (s.rapport.speler.match(/Your body holds [^.]+/) || [''])[0] };
+    document.getElementById('btn-bevestig').click();
+    await wacht(500);
+    s.species.player.populaties.kustwater = 60; s.species.player.populaties.ijsplaat = 40;
+    await groeiVol(s.player);
+    s.player.reproProgress = 1;
+    O.celDeelt();
+    await wacht(500);
+    return { aandeel: aandeel ? aandeel.id + ' ' + aandeel.deel.toFixed(2) : '-', hud0, na1, status: s.status, titel: document.getElementById('moment-titel').textContent, tekst: document.getElementById('moment-tekst').textContent.slice(0, 120), klaar: !!s.voortgang.reisKlaar, alle: s.voortgang.mijlpalen.length };
+  `);
+  ok('reis: je plek (een kwart van een voedselbron) en drie zeeën → het slot', r.na1.plek && !r.na1.verspreid && r.na1.status === 'editor' && /holds \d+% of the/.test(r.na1.rapport) && r.status === 'moment' && /living sea/.test(r.titel) && r.klaar && r.alle === 11, JSON.stringify(r).slice(0, 420));
+  await page.click('#btn-moment'); await page.waitForTimeout(400);
+
+  // ── een save met een lichaam van vóór de meercellige zee laadt en speelt door ──
+  await page.evaluate(() => {
+    window.__oersoep.bewaar();
+    const d = JSON.parse(localStorage.getItem('oersoep-save-v1'));
+    const n = d.multi.plan.length;
+    delete d.species.player.multi;
+    for (const k of Object.keys(d.species.player.build)) d.species.player.build[k] /= n; // toen telde een lichaam als zijn gemiddelde cel
+    d.voortgang.mijlpalen = d.voortgang.mijlpalen.filter(id => !['herstel', 'plek', 'verspreid'].includes(id));
+    delete d.voortgang.reisKlaar;
+    for (const [id, st] of Object.entries(d.species)) if (st && st.lichaam) delete d.species[id];
+    localStorage.setItem('oersoep-save-v1', JSON.stringify(d));
+  });
+  await page.goto(BASE + '?debug', { waitUntil: 'load' });
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForTimeout(800);
+  await page.evaluate(() => document.getElementById('btn-verder').click());
+  await page.waitForTimeout(1200);
+  r = await page.evaluate(async () => {
+    const s = window.__spel, p = s.player;
+    return { status: s.status, multi: !!s.multi, grown: p.grown, levend: Array.isArray(p.levend), model: !!s.species.player.multi, hud: document.getElementById('reis-hud').textContent.slice(0, 34), mijl: s.voortgang.mijlpalen.length };
+  });
+  ok('oude save met een lichaam laadt: het leven begint weer als één cel, de reis gaat verder bij stap 9', r.status === 'zwemmen' && r.multi && r.grown === 1 && r.levend && r.model && /Lose a piece/.test(r.hud) && r.mijl === 8, JSON.stringify(r));
 
   // ── titelscherm: geen cellen over de knoppen ──
   await page.goto(BASE, { waitUntil: 'load' });

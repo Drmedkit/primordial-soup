@@ -140,6 +140,7 @@ function somStats(units, membraneId, patch, tolerance) {
     maxHp: mem.hp * cellen, absorptie: mem.absorptie, mem,
     atpIn, atpUit: osmo + atpProc, glucoseIn, glucoseUit, ammoniaIn,
     reproAmmonia: repro.ammonia, reproFosfaat: repro.fosfaat, tolPen,
+    oppervlak: 1 + 0.4 * (cellen - 1), // meer cellen = meer membraan om mee op te nemen
     radius: (16 + Math.sqrt(hexPerCel) * 7.5) * (cellen > 1 ? 0.7 + 0.3 * Math.sqrt(cellen) : 1),
   };
 }
@@ -174,20 +175,52 @@ export function specialisatie(build) {
 
 const BUREN = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, -1], [-1, 1]];
 
-// Per cel van het plan (de eerste `grown`): opbrengstbonus door specialisatie + buren van hetzelfde type.
-export function lichaamBonussen(multi, grown = multi.plan.length) {
-  const cellen = multi.plan.slice(0, grown);
+// Welke cellen van het plan leven? `grown` is een aantal (de eerste N), een lijst van
+// ja/nee per cel (een lichaam dat stukken kwijt is), of niets (het hele plan).
+export function levendeCellen(multi, grown) {
+  const n = multi.plan.length, uit = [];
+  if (Array.isArray(grown)) {
+    for (let i = 0; i < n; i++) if (grown[i]) uit.push(i);
+  } else {
+    const k = grown === undefined || grown === null ? n : Math.min(n, grown);
+    for (let i = 0; i < k; i++) uit.push(i);
+  }
+  return uit.length ? uit : [0];
+}
+
+// Per cel van het plan (alleen de levende; de rest is null): opbrengstbonus door
+// specialisatie + buren van hetzelfde type.
+export function lichaamBonussen(multi, grown) {
+  const idx = levendeCellen(multi, grown);
+  const bezet = new Map();
+  for (const i of idx) bezet.set(multi.plan[i].q + ',' + multi.plan[i].r, multi.plan[i].t);
   const specs = multi.types.map(t => specialisatie(buildVan(t.layout)));
-  return cellen.map(c => {
+  const uit = new Array(multi.plan.length).fill(null);
+  for (const i of idx) {
+    const c = multi.plan[i];
     let zelfde = 0;
-    for (const [dq, dr] of BUREN) {
-      if (cellen.some(o => o.q === c.q + dq && o.r === c.r + dr && o.t === c.t)) zelfde++;
-    }
-    return {
+    for (const [dq, dr] of BUREN) if (bezet.get((c.q + dq) + ',' + (c.r + dr)) === c.t) zelfde++;
+    uit[i] = {
       spec: specs[c.t], zelfde,
       bonus: CONSTANTS.CELL_SPECIALIZATION_STRENGTH * specs[c.t] + CONSTANTS.CELL_ADJACENCY_SPECIALIZATION_BONUS * zelfde,
     };
-  });
+  }
+  return uit;
+}
+
+// Hoeveel buitenkant heeft dit lichaam? Een kluit heeft weinig, een sliert of mat veel.
+// Meer buitenkant = meer membraan aan het water = sneller opnemen (en meer cellen waar een jager bij kan).
+export function lichaamOppervlak(multi, grown) {
+  const idx = levendeCellen(multi, grown);
+  const n = idx.length;
+  const bezet = new Set(idx.map(i => multi.plan[i].q + ',' + multi.plan[i].r));
+  let vrij = 0;
+  for (const i of idx) {
+    for (const [dq, dr] of BUREN) if (!bezet.has((multi.plan[i].q + dq) + ',' + (multi.plan[i].r + dr))) vrij++;
+  }
+  const min = 2 * Math.ceil(Math.sqrt(12 * n - 3)), max = 4 * n + 2;
+  const spreiding = max > min ? clamp((vrij - min) / (max - min), 0, 1) : 0;
+  return { vrij, spreiding, factor: (1 + 0.4 * (n - 1)) * (1 + CONSTANTS.BODY_SURFACE_BONUS * spreiding) };
 }
 
 export function lichaamInfo(multi) {
@@ -198,31 +231,59 @@ export function lichaamInfo(multi) {
   const macro = multi.plan.length >= CONSTANTS.COLONY_SIZE_REQUIRED_FOR_MACROSCOPIC
     && inGebruik.size >= CONSTANTS.CELL_TYPES_REQUIRED_FOR_MACROSCOPIC
     && gemSpec >= CONSTANTS.SPECIALIZATION_REQUIRED_FOR_MACROSCOPIC;
-  return { cellen: multi.plan.length, typesInGebruik: inGebruik.size, gemSpec, gemBuren, macro };
+  return { cellen: multi.plan.length, typesInGebruik: inGebruik.size, gemSpec, gemBuren, macro, spreiding: lichaamOppervlak(multi).spreiding };
 }
 
-export function bodyStats(multi, membraneId, patch, tolerance = null, grown = multi.plan.length) {
+export function bodyStats(multi, membraneId, patch, tolerance = null, grown) {
+  const idx = levendeCellen(multi, grown);
   const bon = lichaamBonussen(multi, grown);
   const units = multi.types.map(t => ({ build: buildVan(t.layout), n: 0, mult: 0 }));
-  multi.plan.slice(0, grown).forEach((c, i) => { units[c.t].n++; units[c.t].mult += 1 + bon[i].bonus; });
+  for (const i of idx) { units[multi.plan[i].t].n++; units[multi.plan[i].t].mult += 1 + bon[i].bonus; }
   const actief = units.filter(u => u.n > 0);
   // de eerste cel van het plan bepaalt wat een nieuwe generatie kost
   const eerste = units[multi.plan[0].t];
   const st = somStats([eerste, ...actief.filter(u => u !== eerste)], membraneId, patch, tolerance);
-  // een lichaam is compacter dan losse cellen: straal uit het aantal cellen
-  st.celStraal = 15 + Math.sqrt(st.hexPerCel) * 4;
-  st.radius = st.celStraal * (1 + 0.85 * (Math.sqrt(grown) - 1));
+  // een lichaam is compacter dan losse cellen: straal uit het aantal cellen. De celmaat hangt aan
+  // het hele plan, niet aan wat er nu leeft: een lichaam dat een cel verliest verspringt niet.
+  st.typeHexen = units.map(u => hexenVan(u.build));
+  let hexMax = 0;
+  for (const c of multi.plan) hexMax = Math.max(hexMax, st.typeHexen[c.t]);
+  st.celStraal = 15 + Math.sqrt(hexMax) * 4;
+  st.radius = st.celStraal * (1 + 0.85 * (Math.sqrt(idx.length) - 1));
+  const opp = lichaamOppervlak(multi, grown);
+  st.oppervlak = opp.factor;
+  st.spreiding = opp.spreiding;
   st.lichaam = true;
+  st.bon = bon;
   return st;
 }
 
-// Totaal bouwplan van (het gegroeide deel van) een lichaam — voor alles dat "heb ik dit organel?" vraagt.
-export function lichaamBuild(multi, grown = multi.plan.length) {
+// Totaal bouwplan van (het levende deel van) een lichaam — voor alles dat "heb ik dit organel?" vraagt.
+export function lichaamBuild(multi, grown) {
   const b = {};
-  for (const c of multi.plan.slice(0, grown)) {
-    for (const o of multi.types[c.t].layout) b[o.id] = (b[o.id] || 0) + 1;
+  for (const i of levendeCellen(multi, grown)) {
+    for (const o of multi.types[multi.plan[i].t].layout) b[o.id] = (b[o.id] || 0) + 1;
   }
   return b;
+}
+
+// Hangt alles aan elkaar? Geeft de losse stukken van een lijst plan-indexen terug.
+export function lichaamStukken(multi, idx) {
+  const over = new Set(idx), stukken = [];
+  while (over.size) {
+    const start = over.values().next().value;
+    over.delete(start);
+    const stuk = [start], rij = [start];
+    while (rij.length) {
+      const c = multi.plan[rij.pop()];
+      for (const j of [...over]) {
+        const o = multi.plan[j];
+        if (BUREN.some(([dq, dr]) => o.q === c.q + dq && o.r === c.r + dr)) { over.delete(j); stuk.push(j); rij.push(j); }
+      }
+    }
+    stukken.push(stuk.sort((x, y) => x - y));
+  }
+  return stukken;
 }
 
 // Clusterposities voor de cellen van een kolonie (binnen straal r)
@@ -258,8 +319,24 @@ export class Cell {
     this.engulfing = false; // actief opslokken (speler: toets/knop; AI: automatisch in world)
     this.colonySize = opts.colonySize || 1;
     this.tolerance = opts.tolerance || null;
-    this.multi = opts.multi || null;   // meercellig lichaam (alleen de speler)
-    this.grown = opts.multi ? 1 : 0;   // aantal al gegroeide cellen van het lichaamsplan
+    this.multi = opts.multi || null;   // meercellig lichaam: { types, plan } — van de speler of van een rivaal
+    this.grown = opts.multi ? 1 : 0;   // aantal levende cellen van het lichaamsplan
+    this.groeiProgress = 0;            // voortgang naar de volgende lichaamscel (los van voortplanten)
+    this.verloren = 0;                 // cellen kwijtgeraakt in dit leven
+    this.hersteld = false;             // weer helemaal aangegroeid na een verlies
+    this.verlorenNu = [];              // net verloren cellen: world.js maakt er wolken en geluid van
+    if (this.multi) {
+      // elk leven begint als één cel; een rivaal in het water kan al verder zijn (opts.stadium)
+      const plan = this.multi.plan;
+      this.levend = plan.map((_, i) => i === 0);
+      this.typeBuild = this.multi.types.map(t => buildVan(t.layout));
+      this.kwijt = new Set();
+      const stadium = clamp(opts.stadium || 1, 1, plan.length);
+      while (this.grown < stadium) { this.levend[this.volgendeCel()] = true; this.grown++; }
+      const celHp = MEMBRANES[membraneId].hp;
+      this.celHp = this.levend.map(l => (l ? celHp : 0));
+      this.celFlits = plan.map(() => 0);
+    }
     this.toxinCooldown = 0;
     this.digesting = []; // opgeslokte prooien die langzaam verteerd worden
     this.wanderT = Math.random() * 100;
@@ -277,27 +354,148 @@ export class Cell {
   }
 
   refreshStats(patch) {
+    this._patch = patch;
     if (this.multi) {
-      this.stats = bodyStats(this.multi, this.membraneId, patch, this.tolerance, this.grown);
-      this.build = lichaamBuild(this.multi, this.grown);
+      this.stats = bodyStats(this.multi, this.membraneId, patch, this.tolerance, this.levend);
+      this.build = lichaamBuild(this.multi, this.levend);
       this.maakLichaamTekening();
+      this.hp = this.somHp();
     } else {
       this.stats = buildStats(this.build, this.membraneId, patch, this.colonySize, this.tolerance);
     }
   }
 
+  // ─── een lichaam van losse cellen ───
+  somHp() {
+    let som = 0;
+    for (let i = 0; i < this.celHp.length; i++) if (this.levend[i]) som += this.celHp[i];
+    return som;
+  }
+
+  // draaiing van plan naar water: de bovenkant van het plan is de voorkant
+  draai() { return [-Math.sin(this.angle), Math.cos(this.angle)]; }
+
+  // waar liggen de levende cellen nu in het water?
+  celPlekken() {
+    const [c, s] = this.draai(), uit = [];
+    for (let i = 0; i < this.lichaamDraw.length; i++) {
+      if (!this.levend[i]) continue;
+      const d = this.lichaamDraw[i];
+      uit.push({ i, x: this.x + d.x * c - d.y * s, y: this.y + d.x * s + d.y * c });
+    }
+    return uit;
+  }
+
+  celPili(i) { return (this.typeBuild[this.multi.plan[i].t].pilus || 0) * (1 + (this.stats.bon[i] ? this.stats.bon[i].bonus : 0)); }
+  celHexen(i) { return this.stats.typeHexen[this.multi.plan[i].t]; }
+
+  // welke cel groeit als volgende aan? De eerste van het plan die ontbreekt en aan het lichaam vastzit.
+  volgendeCel() {
+    const plan = this.multi.plan;
+    let eerste = -1;
+    for (let i = 0; i < plan.length; i++) {
+      if (this.levend[i]) continue;
+      if (eerste < 0) eerste = i;
+      const c = plan[i];
+      if (BUREN.some(([dq, dr]) => plan.some((o, j) => this.levend[j] && o.q === c.q + dq && o.r === c.r + dr))) return i;
+    }
+    return eerste;
+  }
+
+  // Het lichaam verandert (cel erbij of eraf): cijfers opnieuw, en het blijft liggen waar het lag.
+  herbouw(patch) {
+    const oud = this.zp;
+    this.refreshStats(patch);
+    if (oud && this.zp) {
+      const dx = this.zp.x - oud.x, dy = this.zp.y - oud.y;
+      const [c, s] = this.draai();
+      this.x += dx * c - dy * s;
+      this.y += dx * s + dy * c;
+    }
+  }
+
+  // Schade aan een lichaam komt op één cel terecht. celIdx = de geraakte cel; zonder cel
+  // (honger) geeft het lichaam zijn laatst gegroeide cel op.
+  schadeLichaam(amount, bron, celIdx) {
+    if (this.dood) return;
+    if (amount >= 9000) { this.sterf(bron); return; }
+    let i = celIdx;
+    if (!(i >= 0) || !this.levend[i]) {
+      i = -1;
+      for (let k = this.levend.length - 1; k >= 0; k--) if (this.levend[k]) { i = k; break; }
+      if (i < 0) return;
+    }
+    this.celHp[i] -= amount * (bron === 'pilus' ? 1 / this.stats.mem.fysiek : 1);
+    this.celFlits[i] = 1;
+    this.damageFlash = 1;
+    if (this.celHp[i] <= 0) this.verliesCel(i, bron);
+    else this.hp = this.somHp();
+  }
+
+  // Een cel gaat verloren: gebeten, doorboord, vergiftigd of verhongerd. Wat daardoor niet meer
+  // vastzit aan het grootste stuk valt ook af. Het lichaam leeft door zolang er één cel over is.
+  verliesCel(i, bron) {
+    if (!this.levend[i] || this.dood) return 0;
+    const weg = [i];
+    this.levend[i] = false;
+    const over = [];
+    for (let j = 0; j < this.levend.length; j++) if (this.levend[j]) over.push(j);
+    const stukken = lichaamStukken(this.multi, over);
+    if (stukken.length > 1) {
+      stukken.sort((a, b) => b.length - a.length || a[0] - b[0]);
+      for (const stuk of stukken.slice(1)) for (const j of stuk) { this.levend[j] = false; weg.push(j); }
+    }
+    const [c, s] = this.draai();
+    for (const j of weg) {
+      const d = this.lichaamDraw[j];
+      this.verlorenNu.push({
+        i: j, bron: j === i ? bron : 'los', hexen: this.celHexen(j), kleur: d.kleur,
+        x: this.x + d.x * c - d.y * s, y: this.y + d.x * s + d.y * c,
+      });
+      this.celHp[j] = 0;
+      this.kwijt.add(j);
+    }
+    this.grown -= weg.length;
+    this.verloren += weg.length;
+    this.hersteld = false;
+    if (this.grown <= 0) { this.dood = true; this.doodsoorzaak = bron; this.hp = 0; return weg.length; }
+    const oudCap = this.stats.storage;
+    this.herbouw(this._patch);
+    // de reserves die in die cellen zaten zijn weg
+    const f = Math.min(1, this.stats.storage / oudCap);
+    for (const k of Object.keys(this.comp)) this.comp[k] *= f;
+    return weg.length;
+  }
+
+  // het hele lichaam in één keer (heel opgeslokt)
+  sterf(bron) {
+    const [c, s] = this.draai();
+    for (let j = 0; j < this.levend.length; j++) {
+      if (!this.levend[j]) continue;
+      const d = this.lichaamDraw[j];
+      this.verlorenNu.push({ i: j, bron, hexen: this.celHexen(j), kleur: d.kleur, x: this.x + d.x * c - d.y * s, y: this.y + d.x * s + d.y * c });
+      this.levend[j] = false;
+      this.celHp[j] = 0;
+    }
+    this.grown = 0; this.hp = 0;
+    this.dood = true;
+    this.doodsoorzaak = bron;
+  }
+
   // Wat kost de volgende stap? Een lichaam groeit cel voor cel; daarna pas voortplanten.
   groeiKosten() {
-    if (!this.multi) return this.stats.reproAmmonia + this.stats.reproFosfaat;
-    const volgende = this.multi.plan[this.grown];
-    if (!volgende) return this.stats.reproAmmonia + this.stats.reproFosfaat;
-    const k = delingsKosten(buildVan(this.multi.types[volgende.t].layout));
+    if (!this.multi || this.lichaamVol()) return this.stats.reproAmmonia + this.stats.reproFosfaat;
+    const volgende = this.multi.plan[this.volgendeCel()];
+    const k = delingsKosten(this.typeBuild[volgende.t]);
     return (k.ammonia + k.fosfaat) * CONSTANTS.BODY_GROWTH_COST;
   }
 
   lichaamVol() { return !this.multi || this.grown >= this.multi.plan.length; }
 
-  // posities van de lichaamscellen t.o.v. het zwaartepunt van het gegroeide deel
+  // de balk in beeld: groeien zolang het lichaam niet af is, daarna voortplanten
+  balk() { return this.lichaamVol() ? this.reproProgress : this.groeiProgress; }
+
+  // posities van de lichaamscellen t.o.v. het zwaartepunt van het levende deel
   maakLichaamTekening() {
     const r = this.stats.celStraal;
     const stap = r * 0.98; // hexmaat: buren overlappen net
@@ -307,7 +505,7 @@ export class Cell {
       return {
         t: c.t, x: p.x, y: p.y, kleur: type.kleur,
         organellen: type.layout.map(o => { const q = hexToPixel(o.q, o.r, 9); return { id: o.id, x: q.x, y: q.y }; }),
-        gegroeid: i < this.grown,
+        gegroeid: !!this.levend[i],
       };
     });
     for (const c of cellen) {
@@ -323,6 +521,7 @@ export class Cell {
       c.x -= mx; c.y -= my;
       if (c.gegroeid) ver = Math.max(ver, Math.hypot(c.x, c.y));
     }
+    this.zp = { x: mx, y: my };
     this.lichaamDraw = cellen;
     this.stats.radius = ver + r; // echte omtrek voor botsen en opnemen
   }
@@ -403,21 +602,44 @@ export class Cell {
     if (moving) verbruik += st.zwemkosten * st.mem.beweging;
     if (this.engulfing) verbruik += CONSTANTS.ENGULF_COST;
     this.comp.atp = Math.max(0, this.comp.atp - verbruik * dt);
+    // Rivalen met een lichaam laten we in het water niet zonder stroom vallen: of hun soort hier
+    // genoeg te eten heeft rekent het model (autoevo.js), niet elk lichaam apart.
+    if (this.multi && !this.isPlayer) this.comp.atp = Math.max(this.comp.atp, cap * 0.2);
 
-    // zonder ATP: schade (4% van max-hp per 0,9 s — Thrive-constante)
+    // zonder ATP: schade (4% van max-hp per 0,9 s — Thrive-constante). Een lichaam geeft dan
+    // cel voor cel op: het krimpt tot wat het nog kan voeden.
     if (this.comp.atp <= 0.01) {
       this.atpTimer += dt;
-      while (this.atpTimer >= CONSTANTS.ATP_DAMAGE_INTERVAL) {
+      while (this.atpTimer >= CONSTANTS.ATP_DAMAGE_INTERVAL && !this.dood) {
         this.atpTimer -= CONSTANTS.ATP_DAMAGE_INTERVAL;
-        this.takeDamage(st.maxHp * CONSTANTS.NO_ATP_DAMAGE_FRACTION, 'honger');
+        if (!this.multi) this.takeDamage(st.maxHp * CONSTANTS.NO_ATP_DAMAGE_FRACTION, 'honger');
+        // de laatste cel houdt het net zo lang vol als een losse cel: een jong lichaam krijgt de tijd
+        else if (this.isPlayer) this.takeDamage(st.mem.hp * (this.grown > 1 ? CONSTANTS.BODY_HUNGER_DAMAGE : CONSTANTS.NO_ATP_DAMAGE_FRACTION), 'honger');
       }
+      if (this.dood) return;
     } else {
       this.atpTimer = 0;
       // langzaam herstel als er energie genoeg is
-      if (this.comp.atp > cap * 0.5 && this.hp < st.maxHp) {
-        this.hp = Math.min(st.maxHp, this.hp + 1.2 * dt);
+      if (this.comp.atp > cap * 0.5) {
+        if (!this.multi) {
+          if (this.hp < st.maxHp) this.hp = Math.min(st.maxHp, this.hp + 1.2 * dt);
+        } else {
+          // de zwaarst beschadigde cel eerst
+          let zwak = -1;
+          for (let i = 0; i < this.celHp.length; i++) {
+            if (this.levend[i] && this.celHp[i] < st.mem.hp && (zwak < 0 || this.celHp[i] < this.celHp[zwak])) zwak = i;
+          }
+          if (zwak >= 0) { this.celHp[zwak] = Math.min(st.mem.hp, this.celHp[zwak] + 3 * dt); this.hp = this.somHp(); }
+        }
       }
     }
+    // door honger kan het lichaam net een cel kwijt zijn: verder met de cijfers van nu
+    return this.verteerEnGroei(dt, patch);
+  }
+
+  verteerEnGroei(dt, patch) {
+    const st = this.stats;
+    const cap = st.storage;
 
     // vertering: opgeslokte prooien geven langzaam stoffen af; taaie celwanden
     // verteren trager; lysosomen versnellen het flink.
@@ -434,36 +656,44 @@ export class Cell {
       this.digesting = this.digesting.filter(d => d.glucose + d.ammonia + d.phosphates > 0.02);
     }
 
-    // reproductie: ammoniak + fosfaat worden omgezet in delingsvoortgang
+    // groeien en voortplanten: ammoniak + fosfaat worden omgezet in voortgang. Een lichaam dat
+    // niet af is (jong, of een stuk kwijt) groeit eerst aan; de voortplantingsbalk wacht zolang.
+    const vol = this.lichaamVol();
+    const balk = vol ? 'reproProgress' : 'groeiProgress';
     const benodigd = this.groeiKosten();
+    const stroom = this.comp.atp > 0.01;
     // Een levende cel groeit ook vanzelf, langzaam; bouwstof verzamelen maakt het veel sneller.
-    if (this.isPlayer && this.reproProgress < 1 && this.comp.atp > 0.01) {
+    if ((this.isPlayer || (this.multi && !vol)) && this[balk] < 1 && stroom) {
       const passief = !this.multi ? CONSTANTS.PASSIVE_DIVISION_SECONDS
-        : this.lichaamVol() ? CONSTANTS.BODY_PASSIVE_DIVISION_SECONDS : CONSTANTS.BODY_PASSIVE_SECONDS;
-      this.reproProgress = Math.min(1, this.reproProgress + dt / passief);
+        : vol ? CONSTANTS.BODY_PASSIVE_DIVISION_SECONDS : CONSTANTS.BODY_PASSIVE_SECONDS;
+      this[balk] = Math.min(1, this[balk] + dt / passief);
     }
-    if (benodigd > 0 && this.reproProgress < 1) {
+    if (benodigd > 0 && this[balk] < 1 && (vol || stroom)) {
       // tempo zó dat een volle balk met genoeg voorraad een vaste tijd duurt, hoe groot je ook bent
-      const duur = this.multi && !this.lichaamVol() ? CONSTANTS.BODY_CELL_SECONDS : CONSTANTS.DIVISION_SECONDS;
+      const duur = vol ? CONSTANTS.DIVISION_SECONDS : CONSTANTS.BODY_CELL_SECONDS;
       const rate = benodigd / (2 * duur);
       const wilA = Math.min(this.comp.ammonia, rate * dt);
       const wilF = Math.min(this.comp.phosphates, rate * dt);
       this.comp.ammonia -= wilA;
       this.comp.phosphates -= wilF;
-      this.reproProgress = clamp(this.reproProgress + (wilA + wilF) / benodigd, 0, 1);
+      this[balk] = clamp(this[balk] + (wilA + wilF) / benodigd, 0, 1);
     }
-    // meercellig: een volle balk laat eerst de volgende cel van het lichaam aangroeien
-    if (this.multi && this.reproProgress >= 1 && !this.lichaamVol()) {
-      const oudHp = this.stats.maxHp;
+    // meercellig: een volle groeibalk laat de volgende cel van het lichaam aangroeien
+    if (this.multi && !vol && this.groeiProgress >= 1) {
+      const i = this.volgendeCel();
+      this.levend[i] = true;
+      this.celHp[i] = st.mem.hp;
+      this.kwijt.delete(i);
       this.grown++;
-      this.reproProgress = 0;
-      this.refreshStats(patch);
-      this.hp += this.stats.maxHp - oudHp;
+      this.groeiProgress = 0;
+      this.herbouw(patch);
       this.netGegroeid = true; // main.js pakt dit op voor geluid en uitleg
+      if (this.verloren > 0 && this.lichaamVol()) this.hersteld = true;
     }
   }
 
-  takeDamage(amount, bron) {
+  takeDamage(amount, bron, celIdx = -1) {
+    if (this.multi) return this.schadeLichaam(amount, bron, celIdx);
     this.hp -= amount * (bron === 'pilus' ? 1 / this.stats.mem.fysiek : 1);
     this.damageFlash = 1;
     if (this.hp <= 0 && !this.dood) {
@@ -502,6 +732,7 @@ export class Cell {
     this.x += this.vx * dt;
     this.y += this.vy * dt;
     this.damageFlash = Math.max(0, this.damageFlash - dt * 2.5);
+    if (this.multi) for (let i = 0; i < this.celFlits.length; i++) if (this.celFlits[i] > 0) this.celFlits[i] = Math.max(0, this.celFlits[i] - dt * 2.5);
   }
 
   // ——— weergave ———
@@ -639,63 +870,86 @@ Cell.prototype.drawLichaam = function (ctx, t) {
   const st = this.stats;
   const r = st.celStraal;
   const R = st.radius;
-  const cos = Math.cos(this.angle - Math.PI / 2), sin = Math.sin(this.angle - Math.PI / 2);
+  const [cos, sin] = this.draai();
   const plek = c => [this.x + c.x * cos - c.y * sin, this.y + c.x * sin + c.y * cos];
-  const flits = this.damageFlash > 0;
+  const fijn = this.isPlayer || glowAan(); // rivalen krijgen op lage kwaliteit geen organellen
 
-  // staarten en stekels zitten aan het hele lichaam
-  const nFlag = Math.min(st.flagella, 7);
-  for (let f = 0; f < nFlag; f++) {
-    const spread = (f - (nFlag - 1) / 2) * 0.36;
-    const baseA = this.angle + Math.PI + spread;
-    const bx = this.x + Math.cos(baseA) * R * 0.92, by = this.y + Math.sin(baseA) * R * 0.92;
-    ctx.strokeStyle = hexAlpha('#9fd8ff', 0.55);
-    ctx.lineWidth = 2.4; ctx.lineCap = 'round';
-    ctx.beginPath(); ctx.moveTo(bx, by);
-    const lengte = r * 2.2;
-    for (let s = 1; s <= 8; s++) {
-      const frac = s / 8;
-      const sway = Math.sin(t * (this.moving ? 14 : 5) + frac * 5 + f * 2) * r * 0.3 * frac;
-      ctx.lineTo(bx + Math.cos(baseA) * lengte * frac + Math.cos(baseA + Math.PI / 2) * sway,
-        by + Math.sin(baseA) * lengte * frac + Math.sin(baseA + Math.PI / 2) * sway);
+  // staarten en stekels zitten aan de cel die ze heeft: aan het plan zie je wat waar zit
+  ctx.lineCap = 'round';
+  this.lichaamDraw.forEach((c, i) => {
+    if (!c.gegroeid) return;
+    const b = this.typeBuild[c.t];
+    if (!b.flagellum && !b.pilus) return;
+    const [cx, cy] = plek(c);
+    for (let f = 0; f < Math.min(2, b.flagellum || 0); f++) {
+      const baseA = this.angle + Math.PI + (f - (Math.min(2, b.flagellum) - 1) / 2) * 0.5;
+      const bx = cx + Math.cos(baseA) * r * 0.85, by = cy + Math.sin(baseA) * r * 0.85;
+      ctx.strokeStyle = hexAlpha('#9fd8ff', 0.55);
+      ctx.lineWidth = 2.2;
+      ctx.beginPath(); ctx.moveTo(bx, by);
+      const lengte = r * 1.9;
+      for (let k = 1; k <= 6; k++) {
+        const frac = k / 6;
+        const sway = Math.sin(t * (this.moving ? 14 : 5) + frac * 5 + i * 2 + f) * r * 0.3 * frac;
+        ctx.lineTo(bx + Math.cos(baseA) * lengte * frac + Math.cos(baseA + Math.PI / 2) * sway,
+          by + Math.sin(baseA) * lengte * frac + Math.sin(baseA + Math.PI / 2) * sway);
+      }
+      ctx.stroke();
     }
-    ctx.stroke();
-  }
-  const nPil = Math.min(st.pili, 7);
-  for (let p = 0; p < nPil; p++) {
-    const a = this.angle + (p - (nPil - 1) / 2) * 0.34;
-    const bx = this.x + Math.cos(a) * R * 0.9, by = this.y + Math.sin(a) * R * 0.9;
-    ctx.strokeStyle = hexAlpha('#ff7f9e', 0.9); ctx.lineWidth = 3; ctx.lineCap = 'round';
-    ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx + Math.cos(a) * r * 0.9, by + Math.sin(a) * r * 0.9); ctx.stroke();
-  }
+    if (b.pilus) {
+      // stekels wijzen van het lichaam af; een cel in het midden steekt naar voren
+      const ver = Math.hypot(c.x, c.y);
+      const uitA = ver > r * 0.3 ? Math.atan2(cy - this.y, cx - this.x) : this.angle;
+      const n = Math.min(3, b.pilus);
+      for (let k = 0; k < n; k++) {
+        const a = uitA + (k - (n - 1) / 2) * 0.5;
+        const bx = cx + Math.cos(a) * r * 0.85, by = cy + Math.sin(a) * r * 0.85;
+        ctx.strokeStyle = hexAlpha('#ff7f9e', 0.9); ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx + Math.cos(a) * r * 0.8, by + Math.sin(a) * r * 0.8); ctx.stroke();
+      }
+    }
+  });
 
   // gloed onder het geheel
-  const gloed = glowSprite(flits ? '#ff5e7a' : this.kleur, true);
-  const gr = R * 1.7;
-  ctx.drawImage(gloed, this.x - gr, this.y - gr, gr * 2, gr * 2);
+  if (fijn) {
+    const gloed = glowSprite(this.kleur, this.isPlayer);
+    const gr = R * 1.7;
+    ctx.drawImage(gloed, this.x - gr, this.y - gr, gr * 2, gr * 2);
+  }
 
-  // de volgende cel die aangroeit: stippelrand met voortgang
-  const volgende = this.lichaamDraw.find(c => !c.gegroeid);
-  if (volgende) {
+  // wat er ontbreekt: de cel die nu aangroeit (met voortgang), en vaag de cellen die je kwijt bent
+  const volgIdx = this.lichaamVol() ? -1 : this.volgendeCel();
+  for (const j of this.kwijt) {
+    if (j === volgIdx || this.levend[j]) continue;
+    const [kx, ky] = plek(this.lichaamDraw[j]);
+    ctx.setLineDash([3, 6]);
+    ctx.strokeStyle = hexAlpha(this.lichaamDraw[j].kleur, 0.22);
+    ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.arc(kx, ky, r * 0.84, 0, TAU); ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  if (volgIdx >= 0) {
+    const volgende = this.lichaamDraw[volgIdx];
     const [nx, ny] = plek(volgende);
     ctx.setLineDash([4, 5]);
     ctx.strokeStyle = hexAlpha(volgende.kleur, 0.35);
     ctx.lineWidth = 1.4;
     ctx.beginPath(); ctx.arc(nx, ny, r * 0.86, 0, TAU); ctx.stroke();
     ctx.setLineDash([]);
-    if (this.reproProgress > 0.02) {
+    if (this.groeiProgress > 0.02) {
       ctx.strokeStyle = hexAlpha(volgende.kleur, 0.8);
       ctx.lineWidth = 2.5;
-      ctx.beginPath(); ctx.arc(nx, ny, r * 0.86, -Math.PI / 2, -Math.PI / 2 + TAU * this.reproProgress); ctx.stroke();
-      ctx.fillStyle = hexAlpha(volgende.kleur, 0.10 * this.reproProgress);
-      ctx.beginPath(); ctx.arc(nx, ny, r * 0.86 * this.reproProgress, 0, TAU); ctx.fill();
+      ctx.beginPath(); ctx.arc(nx, ny, r * 0.86, -Math.PI / 2, -Math.PI / 2 + TAU * this.groeiProgress); ctx.stroke();
+      ctx.fillStyle = hexAlpha(volgende.kleur, 0.10 * this.groeiProgress);
+      ctx.beginPath(); ctx.arc(nx, ny, r * 0.86 * this.groeiProgress, 0, TAU); ctx.fill();
     }
   }
 
-  const N = 12;
+  const N = fijn ? 12 : 8;
   this.lichaamDraw.forEach((c, i) => {
     if (!c.gegroeid) return;
     const [cx, cy] = plek(c);
+    const flits = this.celFlits[i] > 0;
     const kleur = flits ? '#ff5e7a' : c.kleur;
     const pts = [];
     for (let k = 0; k < N; k++) {
@@ -704,20 +958,24 @@ Cell.prototype.drawLichaam = function (ctx, t) {
       pts.push([cx + Math.cos(a) * r * (1 + w), cy + Math.sin(a) * r * (1 + w)]);
     }
     drawBlob(ctx, pts);
-    ctx.fillStyle = hexAlpha(kleur, 0.22);
+    // een beschadigde cel wordt bleker: je ziet welke bijna op is
+    const heel = clamp(this.celHp[i] / st.mem.hp, 0, 1);
+    ctx.fillStyle = hexAlpha(kleur, (this.isPlayer ? 0.22 : 0.16) * (0.45 + 0.55 * heel));
     ctx.fill();
     ctx.lineWidth = st.mem.fysiek > 1.05 ? 2.8 : 1.7;
-    ctx.strokeStyle = hexAlpha(kleur, 0.92);
+    ctx.strokeStyle = hexAlpha(kleur, (this.isPlayer ? 0.92 : 0.7) * (0.5 + 0.5 * heel));
     ctx.stroke();
-    for (const o of c.organellen) {
-      const ox = cx + (o.x * cos - o.y * sin) * (r / 40);
-      const oy = cy + (o.x * sin + o.y * cos) * (r / 40);
-      drawOrganelleGlyph(ctx, ORGANELLES[o.id], ox, oy, r * 0.8, t, this.seed + i);
+    if (fijn) {
+      for (const o of c.organellen) {
+        const ox = cx + (o.x * cos - o.y * sin) * (r / 40);
+        const oy = cy + (o.x * sin + o.y * cos) * (r / 40);
+        drawOrganelleGlyph(ctx, ORGANELLES[o.id], ox, oy, r * 0.8, t, this.seed + i);
+      }
     }
   });
 
   // klaar om voort te planten: het hele lichaam pulseert
-  if (this.lichaamVol() && this.reproProgress > 0.85) {
+  if (this.isPlayer && this.lichaamVol() && this.reproProgress > 0.85) {
     ctx.strokeStyle = hexAlpha('#45ffc7', 0.3 + 0.3 * Math.sin(t * 5));
     ctx.lineWidth = 5;
     ctx.beginPath(); ctx.arc(this.x, this.y, R * 1.06, 0, TAU); ctx.stroke();

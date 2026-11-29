@@ -622,6 +622,7 @@ h1, h2, h3 { font-family: var(--font-display); }
 .deling-rij { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--paneel-rand); }
 
 .kolonie-tag { color: var(--glucose); border-color: rgba(255, 217, 112, 0.4); }
+.kolonie-tag.gewond { color: var(--gevaar); border-color: rgba(255, 94, 122, 0.55); }
 
 /* tik om het HUD-paneel in/uit te klappen */
 .hud-paneel { cursor: pointer; transition: min-width 0.2s ease; }
@@ -1380,3 +1381,6 @@ body:has(#editor.open) #lesson-toast.zichtbaar { transform: translateX(-50%) tra
 .niche-balk i + i { margin-left: 1px; }
 .niche-rij small { grid-column: 2; color: var(--inkt-zacht); font-size: 10px; line-height: 1.4; margin-top: 2px; }
 .niche-rij small b { color: var(--warm); font-weight: 500; }
+
+/* een soort met een lichaam in het ecosysteem-overzicht */
+.eco-lijf { font-weight: 500; color: var(--glucose); }

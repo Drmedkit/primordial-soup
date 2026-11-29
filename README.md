@@ -19,6 +19,12 @@ The game has a goal, shown under your bars while you swim:
 7. **Divide the work** — three cell types, each with its own job.
 8. **Outgrow the microscope** — a body of fifteen cells that reproduces.
 
+Then three more steps, as a body among other bodies:
+
+9. **Lose a piece, live on** — lose a cell of your body and grow it back.
+10. **Find your place** — hold at least a quarter of one food source in your sea.
+11. **Spread** — have your body species live in three seas at once.
+
 After that the game goes on for as long as you like.
 
 ## What makes it tick
@@ -27,8 +33,10 @@ After that the game goes on for as long as you like.
 - **Earning organelles.** Locked organelles say what to do to unlock them: soak up iron to learn to eat it, make 20 ATP/s before you can afford a nucleus, live two generations with two chromatophores before one becomes a chloroplast. With a nucleus, engulfing the same kind of cell three times captures one as an organelle.
 - **A sea that changes.** Free glucose slowly runs out, so grazing stops working. Oxygen builds up from photosynthesis, so respiration keeps getting stronger. Now and then there is an ice age, a meteorite or a volcanic eruption.
 - **Niches and real selection.** Every sea offers a few ways to make a living — free glucose, sunlight, sulfide, iron, other cells — and each can feed only so many. Rival species get 100 mutation points a generation, like you, and keep only the change that lets more of their cells live where they are. So they follow the sea: grazers turn to sunlight or to hunting when glucose runs out, prey grows armour where hunters swim. A mutant that finds an unused living becomes a new species; one with no living left goes extinct. Their behaviour (boldness, wariness, restlessness) evolves too, and what you kill in the water comes off their population.
-- **Bodies.** A multicellular species has cell types and a body plan. A cell with one job works up to 50% harder, and cells next to their own kind gain a little more. Every life still starts as a single cell that has to survive alone.
-- **A Codex** with every organelle, membrane, compound, patch and mechanic, plus seven interactive lessons (entropy, natural selection, size and energy, endosymbiosis, photosynthesis, division of labour, the oxygen revolution) that unlock as you play.
+- **Bodies.** A multicellular species has cell types and a body plan. A cell with one job works up to 50% harder, and cells next to their own kind gain a little more. Every life starts as a single cell and grows the rest.
+- **A body is made of separate cells.** Each cell has its own place and hit points. A spike hurts the cell it touches, a bite takes the cell under the mouth, a piece that is cut off from the rest is lost, and a starving body gives up cells one by one instead of dying at once. Missing cells grow back in the order of the plan. Whether a wound is deadly depends on what it took, so it matters where each cell sits.
+- **Rivals become bodies too.** From about generation 8, once there is enough oxygen, a rival species can make the same leap: a recipe of cell types in one of four shapes (a mat, a clump, a chain, a mouth). The model scores every body as a whole body, counts populations in cells, and adds a sixth niche: the cells of other bodies. Once you are a body yourself, a mouth that lives on bodies turns up in your sea.
+- **A Codex** with every organelle, membrane, compound, patch and mechanic, plus eight interactive lessons (entropy, natural selection, size and energy, endosymbiosis, photosynthesis, division of labour, the oxygen revolution) that unlock as you play.
 
 ## Run it
 
@@ -64,10 +72,10 @@ Plain ES modules in `js/`. Comments are in Dutch.
 | File | Role |
 |---|---|
 | `data.js` | All numbers: organelles, processes, membranes, patches, difficulty |
-| `cell.js` | Cell and body model: stats, metabolism, growth, drawing |
-| `world.js` | The sea around the player: clouds, rival cells, engulfing, toxins |
+| `cell.js` | Cell and body model: stats, metabolism, growth, a body of separate cells (damage per cell, pieces breaking off, regrowth), drawing |
+| `world.js` | The sea around the player: clouds, rival cells and bodies, collisions per cell, engulfing and biting, toxins, carcasses |
 | `planeet.js` | The planet: glucose decline, oxygen rise, events |
-| `autoevo.js` | Niches, populations, directed mutations, new species and extinction (after Thrive's auto-evo) |
+| `autoevo.js` | Niches, populations, directed mutations, new species and extinction (after Thrive's auto-evo); body recipes and shapes for rivals |
 | `voortgang.js` | Unlock conditions, endosymbiosis, the journey |
 | `gids.js` | Tutorial tips that react to what happens |
 | `editor.js` | Cell editor, cell types, body plan, patch map, report |
@@ -86,8 +94,8 @@ node tools/checks.cjs                    # rule checks
 node tools/playthrough.cjs scientist 4   # a bot plays the whole journey at 4× speed
 ```
 
-- `checks.cjs` tests the rules a playthrough does not reliably hit: endosymbiosis, glucose and oxygen over 22 generations, the ice age, the rival model (niches follow the sea, grazers adapt when glucose runs out, extinction and new species, kills in the water, hunting and fleeing), migration, what happens at extinction per difficulty, a save from an older version, the sandbox link, and that the editor's glucose prediction matches what the cell really burns.
-- `playthrough.cjs` plays honestly: only unlocked organelles, everything paid for in mutation points, steering with the keyboard. Only the clock runs faster. On Scientist it completes the journey in 8 generations and about 22 minutes of game time. On Survivor the same greedy strategy starves when it builds a nucleus too early — that difficulty needs a food supply first.
+- `checks.cjs` tests the rules a playthrough does not reliably hit: endosymbiosis, glucose and oxygen over 22 generations, the ice age, the rival model (niches follow the sea, grazers adapt when glucose runs out, extinction and new species, kills in the water, hunting and fleeing), migration, what happens at extinction per difficulty, saves from older versions, the sandbox link, that the editor's glucose prediction matches what the cell really burns, and the multicellular sea: a bite costs one cell and its share of the reserves, cut-off pieces fall away, hunger shrinks a body cell by cell, regrowth follows the plan, a mouth bites and then rests, the player bites back, rivals become bodies (not before generation 8) and stay, and the last journey steps.
+- `playthrough.cjs` plays honestly: only unlocked organelles, everything paid for in mutation points, steering with the keyboard. Only the clock runs faster. On Scientist it reaches step 8 (a body of fifteen cells) in 8 generations and about 22 minutes of game time, and the end of the journey (step 11) in 12 generations and about 35 minutes, without dying; on Explorer in about 31 minutes. On Survivor the same greedy strategy starves when it builds a nucleus too early — that difficulty needs a food supply first.
 
 ## Where the model simplifies
 
@@ -97,7 +105,9 @@ The game is a teaching model, and it says so in its Codex. The main simplificati
 - Mutations look chosen because you make them in an editor; in reality mutation is undirected and selection does the choosing.
 - Hydrogen sulfide is a background level per patch, not a cloud as in Thrive.
 - Division cost grows more slowly than cell size, so a generation of a large cell stays playable.
-- A body is drawn and simulated as one organism with summed stats, not as separately simulated cells.
+- A body's cells each have their own place and hit points, but they share one metabolism and one store: energy is not moved from cell to cell.
+- Rival bodies come from a recipe in one of four fixed shapes and arise in a single step. They do not starve in the water; whether their species finds enough food is settled by the population model.
+- Populations are counted in cells, so a body species and a single-cell species can share one niche model.
 - Geometry is 2D hexes; real cells and bodies are 3D.
 
 ## Origin & licence

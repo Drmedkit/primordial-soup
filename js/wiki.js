@@ -53,12 +53,18 @@ const MECHANICS = [
   { t: 'Engulfing & digestion', b: 'If you are at least 1.5× bigger than a cell (and have no rigid wall), hold to engulf it. It is then digested over time — tough cell walls resist, and a lysosome speeds it up. AI hunters can engulf you too.' },
   { t: 'Toxins', b: 'A toxin organelle builds cytotoxin from ATP. Release it as a spreading cloud that damages cells caught inside. A tougher (toxin-resistant) membrane shrugs it off; you are immune to your own toxin.' },
   { t: 'Earning organelles', b: 'You do not simply buy an organelle: you earn it by living the life that leads to it. Soak up iron and you learn to eat it; make enough ATP and you can afford a nucleus; live two generations with two chromatophores and one becomes a chloroplast. Every locked card in the editor tells you what to do, and how far along you are.' },
-  { t: 'Your journey', b: 'The line under your bars shows the next step of your lineage: divide, make your own food, grow a nucleus, take a partner organelle, stay together as a colony, become multicellular, divide the work, and finally grow a body too big for a microscope. The full list is on the Report tab.' },
+  { t: 'Your journey', b: 'The line under your bars shows the next step of your lineage: divide, make your own food, grow a nucleus, take a partner organelle, stay together as a colony, become multicellular, divide the work, and grow a body too big for a microscope. Then three more steps as a body among other bodies: lose a piece and grow it back, hold at least a quarter of one food source in your sea, and spread to three seas. The full list is on the Report tab.' },
   { t: 'Endosymbiosis in play', b: 'Once you have a nucleus, engulfing the same kind of cell three times gives one of them a chance to survive inside you. Green cells become a chloroplast, breathing cells a mitochondrion, sulfur cells a chemoplast — unlocked for free. It is the fast road to the organelles that power big cells.' },
   { t: 'Colonies', b: 'With a binding agent you can stay joined after dividing, forming a colony of identical cells. Each extra cell adds storage, power, size and hit points — but also upkeep. Reach five cells and you can take the real step: becoming multicellular.' },
   { t: 'Becoming multicellular', b: 'A colony of five can bind itself into one body, for good. From then on every life starts as a single cell and grows the rest of the body cell by cell: each time the bar fills, the next cell of your plan grows on. When the body is complete, fill the bar once more to reproduce.' },
   { t: 'Body plan & cell types', b: 'A multicellular species is designed on two tabs. Cell Types holds the kinds of cell you have: copy one and change it, and every cell of that type changes with it. Body Plan decides where each cell sits and in what order it grows. Cell 1 is special: it is the cell you start life as, so it has to survive alone.' },
   { t: 'Division of labour', b: 'A cell that does one job does it better: a specialised cell works up to 50% harder, and cells sitting next to their own kind gain another 5% per neighbour. A cell that tries to do everything gets nothing. This is why bodies are made of tissues — and why a cell type may be unable to live alone, as long as the body as a whole balances.' },
+  { t: 'A body is made of separate cells', b: 'Each cell of your body has its own place and its own hit points. Damage lands on the cell that is hit: a spike on the cell it touches, poison on the cells inside the cloud, a bite on the cell under the mouth. A cell that dies is gone, with its work and its share of your reserves — but the body lives on as long as one cell is left. A piece that is no longer attached to the rest breaks off too. Missing cells grow back in the order of your body plan, and the Breed bar waits until you are whole again. Whether a bite kills you depends on what it took: lose your food makers and you may starve, lose a swimmer and you are only slower.' },
+  { t: 'Where a cell sits', b: 'The top of the body plan is your front. A cell with a spike hurts only what that cell touches, so put spikes where the enemy comes from. Hunters reach your outer cells first, so keep what you cannot miss on the inside. A spread-out body — a chain, a flat mat — has more cells at the water and soaks up clouds up to 60% faster; a compact clump has fewer cells a hunter can get at, and more neighbours of the same kind to work with.' },
+  { t: 'Biting', b: 'A body is too big to swallow whole. With a soft membrane you can bite one cell off it instead: hold Engulf and press yourself against it for a moment. One cell is a whole meal, and the other body lives on. Hunters with a mouth do the same to you, then pause to chew, which is your moment to get away. A young body that is still a single cell can be swallowed whole like any other cell.' },
+  { t: 'Starving as a body', b: 'A single cell that runs out of ATP takes damage until it dies. A body gives up cells instead, the last grown first, until what is left can feed itself. Then it grows back when there is food again. Rivals with a body are not shown starving in the water; the model counts their food for them.' },
+  { t: 'Other bodies', b: 'From about generation 8, once the sea holds enough oxygen, a rival can make the same leap you did: nucleus, binding agent, body. It appears as a new species, and never more than three kinds of body at once. Their bodies come in four shapes. A mat lies flat in the light. A clump sits on sulfide or iron. A chain sweeps through the clouds. A mouth has swallowing cells in front and swimmers behind, and hunts. You meet them at every age: half are full grown, the rest are still growing from a single cell. Their recipe evolves like any species: a cell more or less, a cell type stripped down to one job, another shape.' },
+  { t: 'A sea at the scale of a body', b: 'When you are a body you see more of the sea, and its clouds are fuller. Clouds alone still cannot feed a big body. The food at your scale is other bodies: bite cells off a drifting mat, or off a rival. A body that is killed leaves a carcass, a large cloud of food that many cells feed on. Populations are counted in cells, so a species of bodies has fewer individuals than its number suggests.' },
   { t: 'A sense of smell', b: 'A chemoreceptor puts arrows around your cell that point to the nearest glucose, ammonia and phosphate. Without one you only get a single arrow to glucose, and only when you are running out of energy.' },
   { t: 'The sea changes: glucose', b: 'The young sea is full of free glucose, but life eats it faster than it forms. Every generation there is a little less. Grazing on sugar clouds works at first and then slowly stops working: sooner or later a lineage has to make its own food from sunlight, sulfide or iron — or eat those that do.' },
   { t: 'The sea changes: oxygen', b: 'There is little oxygen at first. Every photosynthesising cell in the sea — yours included — makes it as waste, and it builds up generation by generation. The more oxygen, the more ATP a metabolosome or mitochondrion gets out of its glucose.' },
@@ -70,7 +76,7 @@ const MECHANICS = [
   { t: 'How the other species evolve', b: 'Each generation a rival species gets 100 mutation points, like you. It tries what it could do with them — grow an organelle, lose one, trade one, change its skin, change how it behaves — and keeps only the change that lets more of its cells live in the seas where it is. So they follow the sea: when glucose runs out grazers turn to sunlight or to hunting; under the ice light-eaters shrink; where hunters swim, prey grows armour, speed or poison. A mutant that finds a living its parent does not use becomes a new species. A species with no living left anywhere goes extinct, and stays in the Ecosystem tab as a fossil.' },
   { t: 'Behaviour evolves too', b: 'How a species acts is inherited, like its organelles. Three traits: boldness (does it go after other cells?), wariness (how early does it flee from something that can kill it?) and restlessness (does it roam or drift?). A sun-eater in a shell can afford to drift; a hunter has to swim. Watch a species for a while and you can read its traits from how it moves.' },
   { t: 'The water counts', b: 'A population is not just a number. Every rival you kill in the water — with a spike, with poison, or by swallowing it — is taken from that species in this sea, and the report says so. Hunt one kind hard enough and you can drive it out of your sea. Hunt at all and prey species start adapting to you.' },
-  { t: 'Your own population', b: 'Your species is in the same model: your design sets how much of each niche in a sea you can hold, your swimming how fast you get there. If the report says this design can hold about so many cells here, the way up is a design that fits one of this sea\u2019s niches better — or a sea with an opening.' },
+  { t: 'Your own population', b: 'Your species is in the same model: your design sets how much of each niche in a sea you can hold, your swimming how fast you get there. A body is counted as a whole body: division of labour raises what it earns, its size keeps it from being swallowed, but it grazes poorly, because it has little outside for all those cells. The report tells you which share of which food source is yours. If the report says this design can hold about so many cells here, the way up is a design that fits one of this sea\u2019s niches better — or a sea with an opening.' },
 ];
 
 const CATS = ['Organelles', 'Membranes', 'Compounds', 'Mechanics', 'Patches', 'Lessons'];
@@ -84,6 +90,7 @@ const LESSONS = [
   { id: 'fotosynthese', naam: 'Photosynthesis', kleur: '#ffd970', teaser: 'Sunlight + water + CO₂ → food and the air we breathe.', hint: 'Build a chromatophore or chloroplast', content: true },
   { id: 'arbeidsdeling', naam: 'Division of Labour', kleur: '#ff8f7a', teaser: 'Why a body of specialists beats a crowd of all-rounders.', hint: 'Grow a colony of two cells', content: true },
   { id: 'zuurstof', naam: 'The Oxygen Revolution', kleur: '#bfe9ff', teaser: 'How the gas that poisoned life became its greatest fuel.', hint: 'Dive to a low-oxygen patch, or build a mitochondrion', content: true },
+  { id: 'groot', naam: 'The Price of Being Big', kleur: '#ffd970', teaser: 'What a body wins, what it pays, and why the sea is still full of single cells.', hint: 'Lose a cell of your body, or outgrow the microscope', content: true },
 ];
 let unlockedIds = new Set(['entropy']);
 let huidigeLes = null; // null = hub-overzicht, anders les-id
@@ -167,6 +174,7 @@ function lesArtikel(id) {
   if (id === 'grootte') return terug + groottePagina();
   if (id === 'zuurstof') return terug + zuurstofPagina();
   if (id === 'arbeidsdeling') return terug + arbeidsdelingPagina();
+  if (id === 'groot') return terug + grootPagina();
   return terug + '<div class="ent-wrap"><p class="ent-lead">This lesson is coming soon.</p></div>';
 }
 
@@ -425,6 +433,8 @@ function startSims() {
   const zuurstof = document.querySelector('#wiki-inhoud canvas[data-sim="zuurstof"]');
   const arbeid = document.querySelector('#wiki-inhoud canvas[data-sim="arbeid"]');
   if (arbeid) simArbeid(arbeid);
+  const hap = document.querySelector('#wiki-inhoud canvas[data-sim="hap"]');
+  if (hap) simHap(hap);
   if (diff) simDiffusion(diff);
   if (pump) simPump(pump);
   if (sel) simSelectie(sel);
@@ -1146,6 +1156,143 @@ function simArbeid(cv) {
     ctx.font = '10px "IBM Plex Mono", monospace';
     ctx.fillText('| = twelve all-rounders', bx, 172);
     if (ro) ro.textContent = s < 0.15 ? 'twelve all-rounders' : s > 0.85 ? `two teams of specialists · +${Math.round(bonus * 100)}%` : `+${Math.round(bonus * 100)}% from the same cells`;
+    simIds.push(requestAnimationFrame(stap));
+  };
+  stap();
+}
+
+// ─────────────────────────────────────────────────────────────
+//  THE PRICE OF BEING BIG — wat een lichaam wint en wat het kost
+// ─────────────────────────────────────────────────────────────
+function grootPagina() {
+  return `
+  <div class="ent-wrap">
+    <h1 class="ent-titel">The price of being big</h1>
+    <p class="ent-lead">Bodies appeared on Earth more than a billion years after the first cells, and they did
+    not replace them. Count the living things in a drop of seawater today and almost all of them are still
+    single cells. Being a body is <b>one way to live, with its own gains and its own bill</b>.</p>
+
+    <section class="ent-sec">
+      <h3>1 · A bite is not the end</h3>
+      <p>Press the button to send a hunter at both of them. The single cell on the left is one bite. The body
+      on the right loses the cell the hunter reaches, and the rest swims on and grows it back.</p>
+      <div class="ent-sim">
+        <canvas data-sim="hap" width="560" height="220"></canvas>
+        <div class="ent-knoppen">
+          <button id="hap-knop" class="knop">Send a hunter</button>
+          <span id="hap-readout" class="ent-readout"></span>
+        </div>
+      </div>
+      <p class="ent-cap">A starfish regrows an arm, a lizard a tail, a sponge pushed through a sieve pulls
+      itself back together. A body can afford to lose a part.</p>
+    </section>
+
+    <section class="ent-sec">
+      <h3>2 · What a body wins</h3>
+      <p><b>It is too big to swallow.</b> Most hunting in the sea of single cells is swallowing: whatever is
+      one and a half times your size can take you whole. A body is out of that game. <b>It can swallow almost
+      anything itself.</b> And <b>its cells can specialise</b>: food makers that only make food, swimmers that
+      only swim, each better at its one job than an all-rounder could be.</p>
+    </section>
+
+    <section class="ent-sec">
+      <h3>3 · What it pays</h3>
+      <p><b>It has to eat a lot.</b> Fifteen cells burn fifteen cells' worth of food, and a compact body has
+      little outside to take food in with. That is the same surface-against-volume problem a big cell has,
+      one level up. It is why big animals have guts, gills and lungs: folded-up surface on the inside.</p>
+      <p><b>It starts every life as one cell.</b> An egg, a seed, a spore. For that first stretch a body has
+      none of its advantages, and most young never make it.</p>
+      <p><b>It reproduces slowly.</b> A bacterium can divide every twenty minutes. A body first has to grow.
+      When the sea changes fast, the small and quick adapt first.</p>
+      <p>So the sea stays full of single cells, living next to the bodies, eating what bodies cannot reach
+      and being eaten by them.</p>
+    </section>
+
+    <section class="ent-sec">
+      <h3>4 · Shape is a way of life</h3>
+      <p>Once there are bodies, their shape says how they live. A flat sheet puts every cell in the light:
+      that is a leaf, and a seaweed. A long thread sweeps a lot of water for food. A tight ball keeps its
+      inside safe. And a body with a front, a mouth at that front and something to swim with behind is a
+      hunter, the plan of every worm, fish and fly.</p>
+    </section>
+
+    <section class="ent-sec">
+      <h3>5 · In the game</h3>
+      <p>Your body is made of separate cells. A hunter's bite or spike takes <b>the cell it reaches</b>, a
+      piece that is cut off from the rest is lost, and missing cells grow back in the order of your
+      <b>Body Plan</b>. Whether a wound is deadly depends on what it took: the cells that feed you, or ones
+      you can miss. So it matters where each cell sits. The top of the plan is your front.</p>
+      <p>From about generation 8 rival species become bodies too: mats, clumps, chains and mouths. With a soft
+      membrane you can bite cells off them. And your population is counted the way theirs is: the report
+      shows what share of each food source in your sea is yours.</p>
+    </section>
+  </div>`;
+}
+
+function simHap(cv) {
+  const ctx = cv.getContext('2d'), w = cv.width, h = cv.height;
+  const knop = document.getElementById('hap-knop');
+  const ro = document.getElementById('hap-readout');
+  const maat = 21;
+  const hex = [[0, 0], [1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1], [1, -1], [2, -1], [1, 1], [-1, 2], [-2, 1], [-1, -1]];
+  const lijf = hex.map(([q, r], i) => ({ x: 395 + maat * 1.73 * (q + r / 2), y: 105 + maat * 1.5 * r, leeft: true, groei: 1, i }));
+  let los = { leeft: true, groei: 1 };
+  let jager = null, t = 0, wacht = 0;
+  const start = () => { if (!jager) { jager = { x: -30, fase: 'komt' }; } };
+  if (knop) knop.onclick = start;
+  const cirkel = (x, y, r, kleur, vul) => {
+    ctx.beginPath(); ctx.arc(x, y, r, 0, TAU);
+    ctx.fillStyle = kleur; ctx.globalAlpha = vul; ctx.fill(); ctx.globalAlpha = 1;
+    ctx.strokeStyle = kleur; ctx.lineWidth = 1.8; ctx.stroke();
+  };
+  const stap = () => {
+    t += 1 / 60;
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = 'rgba(216,242,232,0.5)';
+    ctx.font = '12px "IBM Plex Mono", monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('a single cell', 130, 204);
+    ctx.fillText('a body of twelve', 395, 204);
+    // de losse cel
+    if (los.leeft) cirkel(130, 105 + Math.sin(t * 1.3) * 3, 20 * los.groei, '#45ffc7', 0.22);
+    // het lichaam
+    for (const c of lijf) {
+      if (!c.leeft) {
+        ctx.setLineDash([3, 5]); ctx.strokeStyle = 'rgba(69,255,199,0.3)'; ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.arc(c.x, c.y, maat * 0.86, 0, TAU); ctx.stroke(); ctx.setLineDash([]);
+        continue;
+      }
+      cirkel(c.x + Math.sin(t * 1.1 + c.i) * 1.2, c.y, maat * 0.88 * c.groei, c.i % 3 === 0 ? '#ffd970' : '#45ffc7', 0.22);
+      if (c.groei < 1) c.groei = Math.min(1, c.groei + 0.012);
+    }
+    // de jager: eerst langs de losse cel, dan naar het lichaam
+    if (jager) {
+      if (jager.fase === 'komt') {
+        jager.x += 2.6;
+        if (los.leeft && jager.x > 100) { los.leeft = false; }
+        if (jager.x > 322) { jager.fase = 'bijt'; wacht = 0; }
+      } else if (jager.fase === 'bijt') {
+        wacht += 1 / 60;
+        if (wacht > 0.5) {
+          const doel = lijf.filter(c => c.leeft).sort((a, b) => a.x - b.x)[0];
+          if (doel) { doel.leeft = false; doel.groei = 0.2; doel.terug = t + 2.2; }
+          jager.fase = 'weg';
+        }
+      } else {
+        jager.x -= 2.2;
+        if (jager.x < -40) { jager = null; }
+      }
+      if (jager) {
+        cirkel(jager.x, 105, 24, '#ff7f9e', 0.25);
+        ctx.strokeStyle = '#ff7f9e'; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.arc(jager.x, 105, 27, -0.8, 0.8); ctx.stroke();
+      }
+    }
+    // aangroeien
+    for (const c of lijf) if (!c.leeft && c.terug && t > c.terug) { c.leeft = true; c.terug = 0; }
+    if (!los.leeft && !jager) { los.dood = (los.dood || 0) + 1 / 60; if (los.dood > 3.5) { los = { leeft: true, groei: 1 }; } }
+    const n = lijf.filter(c => c.leeft).length;
+    if (ro) ro.textContent = !los.leeft ? `single cell: eaten  ·  body: ${n} of 12 cells${n < 12 ? ', growing back' : ', whole again'}` : `single cell: alive  ·  body: ${n} of 12 cells`;
     simIds.push(requestAnimationFrame(stap));
   };
   stap();

@@ -1,6 +1,7 @@
 # Plan: de meercellige zee
 
-Stand: 29 november 2026. Status: voorstel, nog niets gebouwd.
+Stand: 29 november 2026. Status: gebouwd, alle vijf de fasen. Wat er anders is geworden dan
+dit plan staat onderaan, onder "Zo is het gebouwd".
 
 ## Het doel
 
@@ -165,12 +166,39 @@ erop gebouwd wordt.
 - **Saves.** Een save van nu moet blijven laden. Soorten krijgen er een recept bij; jouw
   lichaam krijgt de levende-cellenlijst pas in het water.
 
-## Drie keuzes voor jou
+## De drie keuzes (besloten op 29 november 2026)
 
-1. **Hoe hard is een hap?** Mijn voorstel: je verliest cellen en nooit in één keer je leven.
-   Het alternatief is dat het lichaam sterft als de eerste cel van het plan sterft; dat is
-   strenger en spannender.
-2. **Eindigt de reis bij stap 11, of loopt hij open door?** Mijn voorstel: drie stappen erbij
-   en dan vrij spel, zoals nu na stap 8.
-3. **Proefstuk eerst, of alles in één keer naar productie?** Mijn voorstel: het proefstuk
-   eerst, omdat het gevoel hier belangrijker is dan bij de rivalen.
+1. **Hoe hard is een hap?** Geen aparte regel. Een hap kost de cel die geraakt wordt. Of dat
+   dodelijk is hangt af van welke cellen je kwijtraakt en wat dat doet met je voedsel en je
+   reserves.
+2. **Waar eindigt de reis?** Bij stap 11, na het meercellige deel. Wat daarna komt bekijken
+   we later.
+3. **Proefstuk of productie?** Meteen in productie gebouwd, zonder proefstuk.
+
+## Zo is het gebouwd
+
+Alle vijf de fasen staan erin. Waar het afwijkt van het plan hierboven:
+
+- **Eén niche erbij in plaats van drie.** Het model kreeg een zesde niche: de cellen van
+  andere lichamen. Die bestaat alleen waar lichamen leven en is alleen bereikbaar voor wie
+  kan bijten. Karkassen tellen als een kleine toeslag op de glucose-niche. Een aparte niche
+  voor matten is er niet.
+- **Een bek in jouw zee, matten vooral elders.** Zodra jij een lichaam bent ontstaat er in
+  jouw zee een soort met een bek die van lichamen leeft, en die blijft. Matten ontstaan waar
+  jagers op losse cellen drukken (kustwater, ijsplaat) en bijna nooit in de Tide Pool: daar
+  is het licht al verdeeld tussen de losse zonne-eters en jouw eigen lichaam.
+- **Stap 10 is een kwart, niet "het meeste".** Het grootste aandeel van een niche bleek een
+  muntworp tegen een losse specialist. De stap is nu: minstens een kwart van één voedselbron.
+- **Een lichaam van een rivaal heeft hoogstens 12 cellen** en verhongert niet in het water;
+  of zijn soort genoeg te eten heeft rekent het model.
+- **Bovenkant van het plan is de voorkant.** Dat stond er niet in, maar is nodig nu de plek
+  van een cel ertoe doet. Het staat in het lichaamsplan aangegeven.
+- **Een uitgespreid lichaam neemt sneller op** (tot 60%) dan een kluit. Ook nieuw, om vorm
+  een reden te geven.
+- **Honger laat een lichaam krimpen** in plaats van in één keer sterven: de laatst gegroeide
+  cel eerst. De laatste cel houdt het even lang vol als een losse cel.
+
+Niet gebouwd, zoals afgesproken: weefsels en organen, sturen met je zwemcellen, soorten van
+klasgenoten.
+
+Getest door bots, niet door een mens: zie README, "Tests".

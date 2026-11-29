@@ -9,14 +9,24 @@ const TOUCH = typeof window !== 'undefined' && (('ontouchstart' in window) || na
 const groen = b => !!(b.chromatophore || b.chloroplast);
 
 // c = { gen, p (speler), b (bouwplan), om (omgeving), nacht, zonPiek, patch, planeet,
-//       kanDelen, colonySize, multi, nieuwePatch, tijd (s in deze generatie) }
+//       kanDelen, colonySize, multi, nieuwePatch, tijd (s in deze generatie),
+//       verloor ({ bron, los } vlak nadat je lichaam een cel kwijtraakte) }
 export const ZWEMTIPS = [
   { id: 'zwem', als: c => c.gen === 1,
     tekst: TOUCH
       ? 'Drag anywhere to swim — a joystick appears under your finger. The yellow clouds are glucose: your fuel.'
       : 'Swim with WASD or the arrow keys. The yellow clouds are glucose: your fuel.' },
-  { id: 'schade', als: c => c.p.comp.atp <= 0.02,
+  { id: 'schade', nu: true, als: c => c.p.comp.atp <= 0.02,
     tekst: 'No ATP left — your cell is taking damage. Get into a yellow glucose cloud now. The yellow arrow points to the nearest one.' },
+  // een cel van je lichaam kwijt: dat leggen we uit zodra het gebeurt, vóór al het andere
+  { id: 'gebeten', nu: true, als: c => c.multi && c.verloor && c.verloor.bron === 'hap',
+    tekst: 'A hunter bit a cell off your body! You are still alive. Swim away from it: the missing cell grows back, in the order of your body plan.' },
+  { id: 'celKwijt', nu: true, als: c => c.multi && c.verloor && (c.verloor.bron === 'pilus' || c.verloor.bron === 'toxine'),
+    tekst: 'You lost a cell. A body dies only when its last cell does — but a lost cell takes its work and its share of your reserves with it. Get away and let it grow back.' },
+  { id: 'krimp', nu: true, als: c => c.multi && c.verloor && c.verloor.bron === 'honger',
+    tekst: 'No ATP left: your body gave up a cell to save the rest. It keeps shrinking until what is left can feed itself. Find glucose, or prey.' },
+  { id: 'stukLos', nu: true, als: c => c.multi && c.verloor && c.verloor.los,
+    tekst: 'A whole piece broke off: those cells were no longer attached to the rest of you. A body with a thin neck is easy to cut in two.' },
   { id: 'atpLaag', als: c => c.p.comp.glucose < c.p.stats.storage * 0.25 && c.p.stats.glucoseIn < 0.001,
     tekst: 'Your glucose (GLU) is running low. Your cell burns it to make ATP, and without ATP it dies. Follow the yellow arrow to a glucose cloud.' },
   { id: 'deelKlaar', als: c => c.kanDelen && !c.multi && c.colonySize === 1,
@@ -57,6 +67,15 @@ export const ZWEMTIPS = [
     tekst: 'Your body is fully grown. Fill the bar once more to reproduce.' },
   { id: 'lichaamHonger', als: c => c.multi && c.p.grown >= 3 && c.p.comp.glucose < c.p.stats.storage * 0.3 && c.p.stats.glucoseRust > c.p.stats.glucoseIn,
     tekst: 'A body this size burns glucose faster than the clouds can supply it. It needs cells that make food — or it must swallow other cells whole.' },
+  // ── een lichaam tussen andere lichamen ──
+  { id: 'hersteld', als: c => c.multi && c.p.hersteld,
+    tekst: 'Whole again. Losing a piece is not the end for a body — that is one of the things a body is good for.' },
+  { id: 'lijfRivaal', als: c => c.om.lijf,
+    tekst: 'That is another body: many cells living as one, like yours. Its shape tells you how it lives. A flat mat drifts in the light, a clump sits on what the seabed gives, a chain sweeps the clouds — and a mouth hunts.' },
+  { id: 'hapKan', als: c => c.multi && c.om.hap && c.p.stats.mem.fysiek <= 1.05,
+    tekst: TOUCH
+      ? 'You can bite a cell off that body: hold the Engulf button and press yourself against it. One cell is a whole meal, and the other body lives on.'
+      : 'You can bite a cell off that body: hold SPACE and press yourself against it. One cell is a whole meal, and the other body lives on.' },
   { id: 'klimaat', als: c => c.p.stats.tolPen > 0.1,
     tekst: 'This water strains you: the wrong temperature or pressure makes staying alive cost more ATP. Adapt on the Patch Map when you next divide.' },
   { id: 'nieuwePatch', als: c => c.nieuwePatch && c.tijd > 3,
@@ -87,6 +106,8 @@ export const EDITORTIPS = [
     tekst: 'Look at the Patch Map now and then: other seas reward other designs, and you can migrate to a neighbour when you confirm.' },
   { id: 'edLichaam', als: e => e.multi,
     tekst: 'Two new tabs. Body Plan decides where each cell of your body sits. Cell Types decides what each kind of cell is good at.' },
+  { id: 'edVorm', als: e => e.multi && e.cellen >= 6,
+    tekst: 'Where a cell sits matters. The top of the plan is the front of your body. A spike hurts only what that cell touches, a hunter bites off the cells it reaches first, and a piece that gets cut off from the rest is lost. A spread-out body soaks up clouds faster; a compact one is harder to bite into.' },
   { id: 'edSpec', als: e => e.multi && e.gemSpec < 0.4,
     tekst: 'A cell with one job does it better — up to +50%. Copy a cell type (stripping the fresh copy is free), bring it down to a single task, and put those cells side by side.' },
 ];
@@ -111,8 +132,16 @@ export class Gids {
     if (this.actief) {
       this.tijd += dt;
       const nogWaar = this.actief.als(c);
+      // Iets dat nú gebeurt (je verliest een cel, je ATP is op) wacht niet tot de lopende tip uit is:
+      // die maakt na een paar seconden plaats, en komt later terug als hij te kort heeft gestaan.
+      const dringend = !this.actief.nu && this.tijd >= 2.5
+        && ZWEMTIPS.some(t => t.nu && !this.gezien.includes(t.id) && t.als(c));
       // minstens 7 s laten staan; zolang het nog speelt maximaal 14 s
-      if (this.tijd < 7 || (nogWaar && this.tijd < 14)) return;
+      if (!dringend && (this.tijd < 7 || (nogWaar && this.tijd < 14))) return;
+      if (dringend && this.tijd < 5) {
+        const i = this.gezien.indexOf(this.actief.id);
+        if (i >= 0) this.gezien.splice(i, 1);
+      }
       this.wis();
     }
     for (const tip of ZWEMTIPS) {
