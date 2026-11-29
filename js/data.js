@@ -56,6 +56,16 @@ export const CONSTANTS = {
   GLUCOSE_CLOUD_SCALE: 1.6,                  // glucosewolken zijn rijker dan de bouwstofwolken
   COLONY_JOIN_HEADSTART: 0.4,                // een aangegroeide koloniecel brengt reserves mee: de balk begint hier
   MAX_BODY_CELLS: 19,
+  // ── een lichaam van losse cellen ──
+  BODY_HUNGER_DAMAGE: 0.25,                  // zonder ATP verliest een lichaam elke 0,9 s dit deel van één cel
+  BODY_SURFACE_BONUS: 0.6,                   // een uitgespreid lichaam (sliert, mat) neemt tot zoveel sneller op dan een kluit
+  BITE_SECONDS: 1.2,                         // zo lang moet een bek op een cel zitten om hem af te bijten
+  BITE_GLUCOSE_PER_HEX: 1.0,                 // een afgebeten cel is een hele maaltijd
+  CARCASS_GLUCOSE_PER_HEX: 0.22,             // wat een gedode lichaamscel als wolk achterlaat
+  CARCASS_BUILDING_PER_HEX: 0.07,
+  RIVAL_BODY_CELLS_MAX: 12,                  // zo groot wordt het lichaam van een rivaal hoogstens
+  RIVAL_BODY_SPECIES_MAX: 3,                 // zoveel soorten met een lichaam tegelijk
+  RIVAL_BODY_FROM_GEN: 8,                    // eerder ontstaan er geen lichamen
   MAX_CELL_TYPES: 5,
 };
 
@@ -355,17 +365,17 @@ export const STARTER_PATCH = 'getijdenpoel';
 export const DIFFICULTY = {
   explorer: {
     naam: 'Explorer', tagline: 'Plenty of food, gentle upkeep. Relaxed exploring.',
-    cloudDensity: 10, cloudMin: 1.0, cloudMax: 1.8, upkeep: 0.8, absorb: 0.65, predators: 0.7, redding: true, jagers: 1,
+    cloudDensity: 10, cloudMin: 1.0, cloudMax: 1.8, upkeep: 0.8, absorb: 0.65, predators: 0.7, redding: true, jagers: 1, hapRust: 45,
     glucoseDecay: 0.95, glucoseFloor: 0.45, events: 0.6,
   },
   scientist: {
     naam: 'Scientist', tagline: 'A balanced sea. Your choices in the editor matter.',
-    cloudDensity: 7, cloudMin: 0.7, cloudMax: 1.3, upkeep: 1.0, absorb: 0.5, predators: 1.0, redding: true, jagers: 2,
+    cloudDensity: 7, cloudMin: 0.7, cloudMax: 1.3, upkeep: 1.0, absorb: 0.5, predators: 1.0, redding: true, jagers: 2, hapRust: 28,
     glucoseDecay: 0.91, glucoseFloor: 0.3, events: 1.0,
   },
   survivor: {
     naam: 'Survivor', tagline: 'Scarce resources, heavy upkeep, more predators.',
-    cloudDensity: 4, cloudMin: 0.5, cloudMax: 1.0, upkeep: 1.35, absorb: 0.4, predators: 1.4, redding: false, jagers: 3,
+    cloudDensity: 4, cloudMin: 0.5, cloudMax: 1.0, upkeep: 1.35, absorb: 0.4, predators: 1.4, redding: false, jagers: 3, hapRust: 16,
     glucoseDecay: 0.87, glucoseFloor: 0.2, events: 1.3,
   },
 };

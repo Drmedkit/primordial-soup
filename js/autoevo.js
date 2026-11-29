@@ -15,10 +15,15 @@
 //   · Een mutant die een plek vindt naast zijn ouder wordt een nieuwe soort. Een soort die
 //     nergens meer een plek heeft sterft uit. Het aantal soorten staat dus niet vast.
 //   · Wat in het water gebeurt telt mee: cellen die jij of een jager doodt gaan van de populatie af.
+//   · Lichamen doen in dezelfde competitie mee. Een soort met een lichaam (de jouwe, of een rivaal
+//     met een recept) wordt gescoord op het hele lichaam: arbeidsdeling telt, het is te groot om
+//     heel te slikken en het kan zelf happen nemen — maar het graast slecht (weinig buitenkant per
+//     cel) en heeft lang nodig om uit één cel op te groeien. Populaties blijven cellen tellen
+//     (biomassa): een soort van lichamen heeft dus minder individuen.
 
 import { PATCHES, RIVAL_SPECIES, ORGANELLES, PROCESSES, MEMBRANES, COMPOUNDS, SYLLABLES, CONSTANTS, TOLERANCE } from './data.js';
 import { patchNu } from './planeet.js';
-import { buildStats } from './cell.js';
+import { buildStats, bodyStats } from './cell.js';
 import { clamp, pick } from './util.js';
 
 const STARTER_PATCH = 'getijdenpoel';
@@ -40,6 +45,8 @@ const MP_PER_GENERATIE = 100;
 const KILL_SPELER = 6;        // één cel in het water staat voor een stuk van de populatie
 const KILL_ANDER = 3;
 const GEDRAG0 = { agressie: 0.1, angst: 0.4, activiteit: 0.5 };
+const LIJF_KOST = 0.03;       // per cel: zoveel trager plant een lichaam zich voort dan een losse cel
+const LIJF_MIN_CELLEN = 4;
 
 export const NICHES = {
   glucose: { naam: 'free glucose', kort: 'glucose', rol: 'grazer', kleur: COMPOUNDS.glucose.kleur, tint: 165 },
@@ -47,6 +54,8 @@ export const NICHES = {
   sulfide: { naam: 'sulfide', kort: 'sulfide', rol: 'sulfide-eater', kleur: COMPOUNDS.hydrogensulfide.kleur, tint: 62 },
   ijzer: { naam: 'iron', kort: 'iron', rol: 'iron-eater', kleur: COMPOUNDS.iron.kleur, tint: 25 },
   prooi: { naam: 'other cells', kort: 'prey', rol: 'hunter', kleur: '#ff7f9e', tint: 340 },
+  // voedsel op lichaamsschaal: cellen die je van een ander lichaam afbijt. Bestaat pas waar lichamen leven.
+  lijven: { naam: 'the cells of other bodies', kort: 'bodies', rol: 'body-eater', kleur: '#ff9d5c', tint: 12 },
 };
 const NICHE_IDS = Object.keys(NICHES);
 
@@ -67,6 +76,92 @@ function legePopulaties() {
   const p = {};
   for (const pid of Object.keys(PATCHES)) p[pid] = 0;
   return p;
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// Lichamen van rivalen
+// Een rivaal tekent zijn lichaam niet hex voor hex, zoals jij. Hij heeft een recept:
+//   st.lichaam = { vorm, types: [{ build, n, plek }] }
+// vorm = hoe de cellen liggen, n = hoeveel cellen van dit type, plek = voor, midden of achter.
+// Uit het recept maken we hetzelfde soort plan als het jouwe ({ types, plan }), zodat tekenen,
+// botsen en rekenen voor jou en voor hen over dezelfde code gaan.
+// ─────────────────────────────────────────────────────────────────────────
+const SPIRAAL = [[0, 0], [1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1], [1, -1], [2, -1], [2, 0], [1, 1], [0, 2], [-1, 2], [-2, 2], [-2, 1], [-2, 0], [-1, -1], [0, -2], [1, -2], [2, -2]];
+const RING2 = [[2, -1], [-2, 1], [1, 1], [-1, -1], [-1, 2], [1, -2], [2, 0], [-2, 0], [0, 2], [0, -2], [2, -2], [-2, 2]];
+// De plekken staan in groeivolgorde: elk begin van de lijst hangt aan elkaar. Boven (r < 0) is voor.
+export const VORMEN = {
+  kluit: { naam: 'clump', plekken: SPIRAAL, waarom: 'packed tight, with few cells on the outside' },
+  mat: { naam: 'mat', plekken: [[0, 0], [0, 1], [-1, 1], [1, 0], [-1, 0], [1, 1], [-2, 1], [2, 0], [-2, 0], [2, 1], [-3, 1], [3, 0]], waarom: 'spread flat, with every cell at the water' },
+  bek: { naam: 'mouth', plekken: [[0, 0], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [0, -2], [2, -2], [-1, 2], [-1, -1], [2, -1]], waarom: 'jaws in front, swimmers behind' },
+  sliert: { naam: 'chain', plekken: [[0, 0], [1, -1], [0, 1], [1, -2], [-1, 2], [2, -3], [-1, 3], [2, -4], [-2, 4], [3, -5], [-2, 5], [3, -6]], waarom: 'strung out to sweep through the clouds' },
+};
+
+const lijfCellen = L => L.types.reduce((t, ty) => t + ty.n, 0);
+
+function bouwTotaal(L) {
+  const b = {};
+  for (const ty of L.types) for (const [id, n] of Object.entries(ty.build)) b[id] = (b[id] || 0) + n * ty.n;
+  return b;
+}
+
+function mengKleur(a, b, f) {
+  const k = i => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - f) + parseInt(b.slice(i, i + 2), 16) * f).toString(16).padStart(2, '0');
+  return `#${k(1)}${k(3)}${k(5)}`;
+}
+
+function autoLayout(build) {
+  const uit = [];
+  if (build.nucleus) uit.push({ id: 'nucleus', q: 0, r: 0 });
+  const ring = build.nucleus ? RING2 : SPIRAAL;
+  let i = 0;
+  for (const [id, n] of Object.entries(build)) {
+    if (id === 'nucleus') continue;
+    for (let k = 0; k < n; k++, i++) uit.push({ id, q: ring[i % ring.length][0], r: ring[i % ring.length][1] });
+  }
+  return uit;
+}
+
+function maakLichaam(L, kleur) {
+  const plekken = VORMEN[L.vorm].plekken.slice(0, lijfCellen(L));
+  const N = plekken.length;
+  // van voor naar achter langs het lichaam
+  const volg = plekken.map((_, i) => i).sort((a, b) => plekken[a][1] - plekken[b][1]
+    || Math.abs(plekken[a][0] + plekken[a][1] / 2) - Math.abs(plekken[b][0] + plekken[b][1] / 2));
+  const t = new Array(N).fill(0);
+  let voor = 0, achter = N - 1;
+  const midden = [];
+  L.types.forEach((ty, ti) => {
+    for (let k = 0; k < ty.n; k++) {
+      if (ty.plek === 'voor' && voor <= achter) t[volg[voor++]] = ti;
+      else if (ty.plek === 'achter' && voor <= achter) t[volg[achter--]] = ti;
+      else if (ty.plek !== 'voor' && ty.plek !== 'achter') midden.push(ti);
+    }
+  });
+  for (let k = voor; k <= achter && midden.length; k++) t[volg[k]] = midden.shift();
+  let nMidden = 0;
+  return {
+    types: L.types.map(ty => ({
+      kleur: ty.plek === 'voor' ? mengKleur(kleur, '#ff7f9e', 0.55) : ty.plek === 'achter' ? mengKleur(kleur, '#9fd8ff', 0.5) : mengKleur(kleur, '#ffffff', 0.22 * nMidden++),
+      layout: autoLayout(ty.build),
+    })),
+    plan: plekken.map(([q, r], i) => ({ t: t[i], q, r })),
+  };
+}
+
+// Het lichaamsplan van een soort: dat van de speler zelf, of gemaakt uit het recept van een rivaal.
+const lijfCache = new Map();
+export function lichaamVan(st) {
+  if (!st) return null;
+  if (st.multi) return st.multi;
+  if (!st.lichaam) return null;
+  const sleutel = st.kleur + JSON.stringify(st.lichaam);
+  let m = lijfCache.get(sleutel);
+  if (!m) {
+    if (lijfCache.size > 600) lijfCache.clear();
+    m = maakLichaam(st.lichaam, st.kleur);
+    lijfCache.set(sleutel, m);
+  }
+  return m;
 }
 
 function nieuweRivaal(sp) {
@@ -147,23 +242,28 @@ export function herstelSpecies(state, planeet = null) {
 // Wat kan een soort in een zee? Zelfde fysica als de cel van de speler.
 // ─────────────────────────────────────────────────────────────────────────
 function kunnen(st, patch) {
-  const s = buildStats(st.build, st.membraan, patch, 1, st.tolerance);
+  const lijf = lichaamVan(st);
+  const s = lijf ? bodyStats(lijf, st.membraan, patch, st.tolerance) : buildStats(st.build, st.membraan, patch, 1, st.tolerance);
   const g = st.gedrag || GEDRAG0;
   let licht = 0, sulfide = 0, ijzerPot = 0;
   const routes = []; // glucose → ATP
-  for (const [id, count] of Object.entries(st.build)) {
-    const org = ORGANELLES[id];
-    if (!org || !count) continue;
-    for (const [procId, rate] of Object.entries(org.processes)) {
-      const proc = PROCESSES[procId];
-      let f = rate * count;
-      for (const [c, amount] of Object.entries(proc.in)) {
-        if (COMPOUNDS[c].ambient) f *= clamp((patch.ambient[c] || 0) / Math.max(amount, 0.001), 0, 1);
+  // per celtype, met de bonus van arbeidsdeling erin (een losse cel is één type zonder bonus)
+  for (const u of s.units) {
+    if (!u.mult) continue;
+    for (const [id, count] of Object.entries(u.build)) {
+      const org = ORGANELLES[id];
+      if (!org || !count) continue;
+      for (const [procId, rate] of Object.entries(org.processes)) {
+        const proc = PROCESSES[procId];
+        let f = rate * count * u.mult;
+        for (const [c, amount] of Object.entries(proc.in)) {
+          if (COMPOUNDS[c].ambient) f *= clamp((patch.ambient[c] || 0) / Math.max(amount, 0.001), 0, 1);
+        }
+        if (proc.in.sunlight) licht += (proc.out.glucose || 0) * f;
+        else if (proc.in.hydrogensulfide) sulfide += (proc.out.glucose || 0) * f;
+        else if (proc.in.iron) ijzerPot += (proc.out.atp || 0) * f;
+        else if (proc.out.atp && proc.in.glucose && f > 0) routes.push({ atp: proc.out.atp * f, glu: proc.in.glucose * f });
       }
-      if (proc.in.sunlight) licht += (proc.out.glucose || 0) * f;
-      else if (proc.in.hydrogensulfide) sulfide += (proc.out.glucose || 0) * f;
-      else if (proc.in.iron) ijzerPot += (proc.out.atp || 0) * f;
-      else if (proc.out.atp && proc.in.glucose && f > 0) routes.push({ atp: proc.out.atp * f, glu: proc.in.glucose * f });
     }
   }
   routes.sort((a, b) => b.atp / b.glu - a.atp / a.glu);
@@ -185,11 +285,16 @@ function kunnen(st, patch) {
   }
   const atpPerGlu = routes.length ? routes[0].atp / routes[0].glu : 333;
   const zelf = licht * DAG + sulfide;
-  const kolonie = 1 + Math.min(3, st.build.bindingAgent || 0);
+  const kolonie = lijf ? 1 : 1 + Math.min(3, st.build.bindingAgent || 0);
+  const cellen = lijf ? lijf.plan.length : 1;
+  const hexen = s.hexCount * kolonie;
   return {
-    s, U, actief, levensvatbaar, atpPerGlu, kolonie,
+    s, U, actief, levensvatbaar, atpPerGlu, kolonie, cellen, lijf: !!lijf,
     licht: licht * DAG, sulfide, ijzer, gNodig, N: Math.max(0, gNodig - zelf),
-    snelheid: s.snelheid, hexen: s.hexCount * kolonie,
+    snelheid: s.snelheid, hexen,
+    hexenCel: s.hexPerCel,                                          // één cel: de hap die een bek ervan af kan bijten
+    hexenProoi: lijf ? Math.sqrt(s.hexPerCel * s.hexCount) : hexen, // hoe groot voor wie hem heel wil slikken: een lichaam begint elk leven klein
+    oppervlak: lijf ? s.oppervlak : 1 + 0.2 * (kolonie - 1),        // membraan aan het water, voor grazen
     tempo: s.snelheid * (g.angst > 0.3 ? 0.9 : 0.3 + 0.7 * actief),   // hoe snel hij wegkomt: wie bang is vlucht voluit
   };
 }
@@ -233,7 +338,8 @@ function ontsnapping(k, st, info, id) {
   for (const j of info.jagers) {
     if (j.id === id) continue;
     kracht += j.kracht; snel += j.kracht * j.snelheid;
-    if (j.zacht && j.hexen >= k.hexen * CONSTANTS.ENGULF_SIZE_RATIO) slikt += j.kracht;
+    if (j.zacht && j.hexen >= k.hexenProoi * CONSTANTS.ENGULF_SIZE_RATIO) slikt += j.kracht;
+    else if (k.lijf && j.zacht && j.hexen >= k.hexenCel * CONSTANTS.ENGULF_SIZE_RATIO) slikt += j.kracht * 0.5; // een hap kost een cel, niet het leven
   }
   if (kracht <= 0) return 1;
   const druk = clamp(kracht / 400, 0, 0.55);
@@ -245,6 +351,7 @@ function ontsnapping(k, st, info, id) {
   if (b.toxisome || b.toxinVacuole) kw *= 0.75;                     // giftig
   if (b.pilus) kw *= 0.8;                                           // stekelig
   kw *= 1 - 0.3 * g.angst;                                          // vlucht op tijd
+  if (k.lijf) kw *= 0.6;                                            // een lichaam verliest een cel, niet meteen zijn leven
   return clamp(1 - druk * clamp(kw, 0.1, 1.3), 0.2, 1);
 }
 
@@ -252,13 +359,14 @@ const verzadig = x => VERZADIGING * (1 - Math.exp(-x / VERZADIGING));
 
 // Score per niche. 0 = kan er niet van leven; 1 = precies genoeg; meer = groeit.
 function nicheScores(k, st, info, id) {
-  const sc = { glucose: 0, licht: 0, sulfide: 0, ijzer: 0, prooi: 0, veilig: 1 };
+  const sc = { glucose: 0, licht: 0, sulfide: 0, ijzer: 0, prooi: 0, lijven: 0, veilig: 1 };
   if (k.levensvatbaar < 0.6) return sc;
   const g = st.gedrag || GEDRAG0;
   const lv = k.levensvatbaar ** 3;
   const veilig = ontsnapping(k, st, info, id);
   // een grote cel heeft meer te bouwen voor hij deelt (de speler niet: die deelt echt, in het water)
-  const bouw = st.isPlayer ? 1 : Math.pow(4 / Math.max(4, k.hexen / k.kolonie), 0.3);
+  // en een lichaam moet eerst uit één cel opgroeien voor het zich voortplant
+  const bouw = st.isPlayer ? 1 : Math.pow(4 / Math.max(4, k.hexen / (k.kolonie * k.cellen)), 0.3) / (k.lijf ? 1 + LIJF_KOST * k.cellen : 1);
   const eten = lv * veilig * (1 - 0.12 * g.angst) * bouw;             // wie steeds vlucht eet minder
   sc.veilig = veilig;
   sc.licht = verzadig(k.licht * k.atpPerGlu / k.U) * eten;
@@ -267,7 +375,7 @@ function nicheScores(k, st, info, id) {
   if (k.N > 1e-5) {
     const beweeg = clamp(k.snelheid * (0.25 + k.actief) / REF_SNELHEID, 0.2, 2.5);
     const opname = K_GRAAS * k.s.mem.absorptie * Math.sqrt(beweeg)
-      * (st.build.chemoreceptor ? 1.3 : 1) * (1 + 0.2 * (k.kolonie - 1))
+      * (st.build.chemoreceptor ? 1.3 : 1) * k.oppervlak
       * Math.sqrt(clamp(k.s.storage / 1.5, 0.6, 1.3));
     // telt alleen voor het deel van zijn energie dat hij echt bij elkaar moet grazen
     sc.glucose = verzadig(opname / k.N) * Math.min(1, k.N * k.atpPerGlu / k.U) * eten;
@@ -276,20 +384,32 @@ function nicheScores(k, st, info, id) {
   if (wapen > 0) {
     sc.prooi = verzadig(wapen * inhalen(k, info, !!(st.build.toxisome || st.build.toxinVacuole))
       * (0.25 + 1.25 * g.agressie) * (st.build.lysosome ? 1.25 : 1)
-      * 1.5 / Math.sqrt(Math.max(1, k.U / 5))) * lv * bouw;
+      * 1.5 / Math.sqrt(Math.max(1, k.U / k.cellen / 5))) * lv * bouw;
+  }
+  // Cellen van een ander lichaam afbijten: daar is een zachte bek voor nodig die groot genoeg is voor
+  // één cel, en je moet het lichaam kunnen bijhouden. Je eigen soort eet je niet.
+  if (info.lijfPop > 0 && k.s.mem.fysiek <= 1.05 && k.hexen >= info.lijfHap * CONSTANTS.ENGULF_SIZE_RATIO) {
+    const eigen = k.lijf ? (info.prooi.find(p => p.id === id) || { pop: 0 }).pop : 0;
+    const ander = clamp((info.lijfPop - eigen) / info.lijfPop, 0, 1);
+    const bijhouden = clamp((k.snelheid / info.lijfTempo - 0.5) * 1.6, 0, 1.4) * clamp(k.actief * 1.6, 0, 1);
+    sc.lijven = verzadig(1.6 * bijhouden * (0.25 + 1.25 * g.agressie) * (st.build.lysosome ? 1.25 : 1)
+      * 1.5 / Math.sqrt(Math.max(1, k.U / k.cellen / 5))) * lv * bouw * ander;
   }
   return sc;
 }
 
 // Hoeveel cellen kan elke niche van deze zee voeden?
-function nicheCaps(patch, levend) {
+function nicheCaps(patch, levend, lijven = 0) {
   const h = patch.ambient.hydrogensulfide || 0;
   const caps = {
-    glucose: 260 * (patch.clouds.glucose || 0),
+    glucose: 260 * (patch.clouds.glucose || 0) + 0.12 * lijven,   // waar lichamen sterven blijven karkassen liggen: voedsel voor grazers
     licht: 240 * (patch.ambient.sunlight || 0),
     sulfide: 240 * clamp(h / 0.04, 0, 1) * (0.5 + 0.5 * h),
     ijzer: 300 * Math.min(1.2, patch.clouds.iron || 0),
-    prooi: 0.3 * levend * 1.6 * (patch.predatie ?? 0.5),   // de getijdenpoel is een kraamkamer, de diepte een jachtveld
+    // de getijdenpoel is een kraamkamer, de diepte een jachtveld. Van een lichaam is alleen de jonge,
+    // nog losse cel gewone prooi; de rest van die biomassa is er voor wie kan bijten.
+    prooi: 0.3 * (levend - 0.75 * lijven) * 1.6 * (patch.predatie ?? 0.5),
+    lijven: 0.7 * lijven * (0.6 + 0.8 * (patch.predatie ?? 0.5)),
   };
   for (const n of NICHE_IDS) caps[n] = caps[n] < 20 ? 0 : Math.round(caps[n]);
   return caps;
@@ -300,27 +420,30 @@ function patchContext(state, pid, planeet) {
   const patch = patchNu(pid, planeet);
   const aanwezig = alle(state).filter(({ st }) => st.populaties[pid] > 0);
   const k = {};
-  const info = { prooi: [], prooiTempo: REF_SNELHEID * 0.7, prooiHexen: 4, prooiZacht: 1, prooiGifgevoelig: 1, jagers: [] };
-  let levend = 0, tempo = 0, hexen = 0, zacht = 0, gifg = 0;
+  const info = { prooi: [], prooiTempo: REF_SNELHEID * 0.7, prooiHexen: 4, prooiZacht: 1, prooiGifgevoelig: 1, jagers: [], lijfPop: 0, lijfHap: 12, lijfTempo: REF_SNELHEID * 0.5 };
+  let levend = 0, tempo = 0, hexen = 0, zacht = 0, gifg = 0, lijven = 0, lijfHap = 0, lijfTempo = 0;
   for (const { id, st } of aanwezig) {
     k[id] = kunnen(st, patch);
     const pop = st.populaties[pid], mem = k[id].s.mem;
-    levend += pop; tempo += pop * k[id].tempo; hexen += pop * k[id].hexen;
+    levend += pop; tempo += pop * k[id].tempo;
+    hexen += pop * (k[id].lijf ? k[id].hexenCel : k[id].hexen);   // van een lichaam is één cel de prooi
     zacht += pop * Math.min(1, Math.sqrt(50 / mem.hp) / mem.fysiek);
     gifg += pop / (mem.toxine || 1);
-    info.prooi.push({ id, hexen: k[id].hexen, pop });
+    if (k[id].lijf) { lijven += pop; lijfHap += pop * k[id].hexenCel; lijfTempo += pop * k[id].tempo; }
+    info.prooi.push({ id, hexen: k[id].hexenProoi, hap: k[id].lijf ? k[id].hexenCel : 0, pop });
   }
   if (levend > 0) {
     info.prooiTempo = tempo / levend; info.prooiHexen = hexen / levend;
     info.prooiZacht = zacht / levend; info.prooiGifgevoelig = gifg / levend;
   }
+  if (lijven > 0) { info.lijfPop = lijven; info.lijfHap = lijfHap / lijven; info.lijfTempo = Math.max(20, lijfTempo / lijven); }
   for (const { id, st } of aanwezig) {
     const kr = jachtkracht(k[id], st, info, id);
     if (kr > 0.05) info.jagers.push({ id, kracht: kr * st.populaties[pid], snelheid: k[id].snelheid, hexen: k[id].hexen, zacht: k[id].s.mem.fysiek <= 1.05 });
   }
   const scores = {};
   for (const { id, st } of aanwezig) scores[id] = nicheScores(k[id], st, info, id);
-  return { pid, patch, info, k, scores, caps: nicheCaps(patch, levend), aanwezig: aanwezig.map(a => a.id) };
+  return { pid, patch, info, k, scores, caps: nicheCaps(patch, levend, lijven), aanwezig: aanwezig.map(a => a.id) };
 }
 
 function maakContext(state, planeet) {
@@ -472,7 +595,10 @@ function geldig(b) {
   return true;
 }
 
-const kloon = st => ({ ...st, build: { ...st.build }, gedrag: { ...st.gedrag }, tolerance: { ...st.tolerance } });
+const kloon = st => ({
+  ...st, build: { ...st.build }, gedrag: { ...st.gedrag }, tolerance: { ...st.tolerance },
+  lichaam: st.lichaam ? { vorm: st.lichaam.vorm, types: st.lichaam.types.map(ty => ({ ...ty, build: { ...ty.build } })) } : undefined,
+});
 
 function erbij(k, id) {
   k.build[id] = (k.build[id] || 0) + 1;
@@ -537,6 +663,123 @@ function kandidaten(st, budget, gen) {
   return uit;
 }
 
+// ── lichamen: wat een recept kan proberen ──
+const LIJF_ORGANELLEN = ['cytoplasm', 'mitochondrion', 'chloroplast', 'chemoplast', 'rusticyanin', 'flagellum', 'pilus', 'lysosome', 'toxinVacuole', 'cilia', 'chemoreceptor'];
+const LIJF_HOOGSTENS = { flagellum: 3, pilus: 2, chemoreceptor: 1, lysosome: 2, cilia: 1, toxinVacuole: 1 };
+const PLEK_NAAM = { voor: 'front', midden: 'inner', achter: 'tail' };
+
+function lijfGeldig(L) {
+  const N = lijfCellen(L);
+  if (N < LIJF_MIN_CELLEN || N > Math.min(CONSTANTS.RIVAL_BODY_CELLS_MAX, VORMEN[L.vorm].plekken.length)) return false;
+  for (const ty of L.types) {
+    if (ty.n < 1 || !ty.build.nucleus || !ty.build.bindingAgent) return false;
+    if (hexenVan(ty.build) > 20 || Object.values(ty.build).reduce((t, v) => t + v, 0) > 8) return false;
+    for (const [id, max] of Object.entries(LIJF_HOOGSTENS)) if ((ty.build[id] || 0) > max) return false;
+  }
+  return true;
+}
+
+function lijfKandidaten(st, budget, gen) {
+  const uit = [];
+  const L = st.lichaam;
+  const voeg = (k, kost, wat) => {
+    if (kost > budget || !lijfGeldig(k.lichaam)) return;
+    k.build = bouwTotaal(k.lichaam);
+    uit.push({ st: k, kost, wat });
+  };
+  L.types.forEach((ty, ti) => {
+    for (const id of LIJF_ORGANELLEN) {
+      const k = kloon(st);
+      k.lichaam.types[ti].build[id] = (k.lichaam.types[ti].build[id] || 0) + 1;
+      if (WAPENS.includes(id)) k.gedrag.agressie = Math.max(k.gedrag.agressie, 0.6);
+      voeg(k, ORGANELLES[id].mp, { type: 'lijfErbij', id, ti });
+    }
+    for (const id of Object.keys(ty.build)) {
+      if (id === 'nucleus' || id === 'bindingAgent') continue;
+      const k = kloon(st);
+      const b = k.lichaam.types[ti].build;
+      if (--b[id] <= 0) delete b[id];
+      voeg(k, CONSTANTS.REMOVE_ORGANELLE_MP, { type: 'lijfEraf', id, ti });
+    }
+    let k = kloon(st);
+    k.lichaam.types[ti].n++;
+    voeg(k, 20, { type: 'celErbij', ti });
+    if (ty.n > 1) {
+      k = kloon(st);
+      k.lichaam.types[ti].n--;
+      voeg(k, 10, { type: 'celEraf', ti });
+      L.types.forEach((_, ui) => {
+        if (ui === ti) return;
+        const v = kloon(st);
+        v.lichaam.types[ti].n--; v.lichaam.types[ui].n++;
+        voeg(v, 10, { type: 'verschuif', ti, ui });
+      });
+    }
+  });
+  for (const vorm of Object.keys(VORMEN)) {
+    if (vorm === L.vorm) continue;
+    const k = kloon(st);
+    k.lichaam.vorm = vorm;
+    voeg(k, 30, { type: 'vorm', id: vorm });
+  }
+  for (const m of Object.keys(MEMBRANES)) {
+    if (m === st.membraan) continue;
+    const k = kloon(st); k.membraan = m;
+    voeg(k, CONSTANTS.MEMBRANE_CHANGE_MP, { type: 'membraan', id: m });
+  }
+  for (const trek of ['agressie', 'angst', 'activiteit']) {
+    for (const d of [-0.3, 0.3]) {
+      const k = kloon(st);
+      k.gedrag[trek] = clamp(st.gedrag[trek] + d, 0, 1);
+      if (trek === 'agressie' && d > 0 && !WAPENS.some(w => st.build[w]) && st.membraan !== 'single' && st.membraan !== 'double') continue;
+      if (Math.abs(k.gedrag[trek] - st.gedrag[trek]) > 0.05) voeg(k, 0, { type: 'gedrag', trek, d });
+    }
+  }
+  return uit;
+}
+
+// De sprong naar een lichaam: kern, bindmiddel en een eerste taakverdeling in één keer. Net als
+// de eerste eukaryoten gebeurt dat alleen als een nieuwe tak, die meteen moet kunnen bestaan.
+function lijfKits(st) {
+  const K = { nucleus: 1, bindingAgent: 1 };
+  const kit = (vorm, types, gedrag, membraan) => {
+    const k = kloon(st);
+    k.lichaam = { vorm, types };
+    k.build = bouwTotaal(k.lichaam);
+    k.gedrag = gedrag;
+    if (membraan) k.membraan = membraan;
+    return { st: k, kost: 0, wat: { type: 'lijf', id: vorm } };
+  };
+  const zacht = st.membraan === 'single' || st.membraan === 'double' ? st.membraan : 'double';
+  return [
+    // de mat: groene cellen aan het licht, een paar krachtcellen ertussen. Drijft.
+    kit('mat', [
+      { build: { ...K, cytoplasm: 1, chloroplast: 2 }, n: 5, plek: 'midden' },
+      { build: { ...K, cytoplasm: 1, mitochondrion: 1 }, n: 2, plek: 'achter' },
+    ], { agressie: 0, angst: 0.3, activiteit: 0.1 }),
+    // de kluit: leeft van wat uit de bodem komt
+    kit('kluit', [
+      { build: { ...K, cytoplasm: 1, chemoplast: 2 }, n: 5, plek: 'midden' },
+      { build: { ...K, cytoplasm: 1, mitochondrion: 1 }, n: 2, plek: 'achter' },
+    ], { agressie: 0, angst: 0.3, activiteit: 0.15 }),
+    kit('kluit', [
+      { build: { ...K, cytoplasm: 1, rusticyanin: 3 }, n: 6, plek: 'midden' },
+    ], { agressie: 0.1, angst: 0.3, activiteit: 0.4 }),
+    // de bek: slokcellen vooraan, kracht in het midden, zwemmers achteraan. Jaagt.
+    kit('bek', [
+      { build: { ...K, cytoplasm: 2, lysosome: 1 }, n: 3, plek: 'voor' },
+      { build: { ...K, cytoplasm: 1, mitochondrion: 2 }, n: 3, plek: 'midden' },
+      { build: { ...K, cytoplasm: 1, flagellum: 2 }, n: 2, plek: 'achter' },
+    ], { agressie: 0.85, angst: 0.1, activiteit: 0.8 }, zacht),
+    // de sliert: trekt door de wolken en graast
+    kit('sliert', [
+      { build: { ...K, cytoplasm: 1, chemoreceptor: 1 }, n: 1, plek: 'voor' },
+      { build: { ...K, cytoplasm: 2, mitochondrion: 1 }, n: 5, plek: 'midden' },
+      { build: { ...K, cytoplasm: 1, flagellum: 2 }, n: 1, plek: 'achter' },
+    ], { agressie: 0.1, angst: 0.4, activiteit: 0.7 }),
+  ].filter(x => lijfGeldig(x.st.lichaam));
+}
+
 // Wat levert een (gemuteerde) soort op in de zeeën waar hij leeft, tegen de soorten van nu?
 function waarde(kand, id, ctx, pids) {
   let tot = 0;
@@ -570,7 +813,7 @@ const DIENT = {
 };
 function waarom(nu, straks, wat) {
   const veiliger = straks.veilig > nu.veilig + 0.04;
-  if (wat && (wat.type === 'erbij' || wat.type === 'erbij2' || wat.type === 'wissel')) {
+  if (wat && (wat.type === 'erbij' || wat.type === 'erbij2' || wat.type === 'wissel' || wat.type === 'lijfErbij')) {
     if (DIENT[wat.id]) return DIENT[wat.id];
     const jaagtMeer = (straks.ink.prooi || 0) > (nu.ink.prooi || 0) + 3;
     if (wat.id === 'pilus' || wat.id === 'toxisome' || wat.id === 'toxinVacuole') return jaagtMeer ? 'prooi' : 'afweer';
@@ -589,11 +832,21 @@ const WAAROM = {
   glucose: 'to find more of the glucose that is left', licht: 'to live on sunlight', sulfide: 'to live on sulfide',
   ijzer: 'to eat iron', prooi: 'to hunt other cells', veilig: 'to get away from hunters', zuinig: 'to save energy',
   energie: 'to get more energy out of its food', afweer: 'to keep hunters off', groot: 'to be too big to swallow',
-  samen: 'so its cells stay together',
+  samen: 'so its cells stay together', lijven: 'to bite cells off other bodies',
 };
 
 function mutatieTekst(st, wat, reden, oud) {
   const n = st.naam;
+  if (st.lichaam) {
+    const cel = ti => PLEK_NAAM[st.lichaam.types[ti] ? st.lichaam.types[ti].plek : 'midden'] || 'inner';
+    const N = lijfCellen(st.lichaam);
+    if (wat.type === 'lijfErbij') return `${n} gave its ${cel(wat.ti)} cells ${een(wat.id)} ${WAAROM[reden]}.`;
+    if (wat.type === 'lijfEraf') return `${n} stripped ${een(wat.id)} from its ${cel(wat.ti)} cells: a cell with one job does it better.`;
+    if (wat.type === 'celErbij') return `${n} grew its body by one ${cel(wat.ti)} cell (${N} cells now) ${WAAROM[reden]}.`;
+    if (wat.type === 'celEraf') return `${n} shrank its body to ${N} cells: fewer cells to feed.`;
+    if (wat.type === 'verschuif') return `${n} turned one of its ${cel(wat.ti)} cells into ${cel(wat.ui) === 'inner' ? 'an' : 'a'} ${cel(wat.ui)} cell ${WAAROM[reden]}.`;
+    if (wat.type === 'vorm') return `${n} changed shape. Its body is now a ${VORMEN[wat.id].naam}: ${VORMEN[wat.id].waarom}.`;
+  }
   if (wat.type === 'erbij') return `${n} grew ${een(wat.id)} ${WAAROM[reden]}.`;
   if (wat.type === 'erbij2') return `${n} grew ${twee(wat.id)} ${WAAROM[reden]}.`;
   if (wat.type === 'eraf') return `${n} lost ${een(wat.id)}: in this sea it cost more than it gave.`;
@@ -654,8 +907,14 @@ function muteer(state, id, ctx, rapport, gen) {
     ((wat.type === 'eraf' || wat.type === 'wissel') && (m.type === 'erbij' || m.type === 'erbij2' || m.type === 'wissel') && m.id === (wat.weg || wat.id))
     || ((wat.type === 'erbij' || wat.type === 'erbij2' || wat.type === 'wissel') && (m.type === 'eraf' || m.type === 'wissel') && (m.weg || m.id) === wat.id && m.type !== 'erbij')
     || (wat.type === 'membraan' && m.type === 'membraan')
-    || (wat.type === 'gedrag' && m.type === 'gedrag' && m.trek === wat.trek && m.d !== wat.d));
-  for (const k of kandidaten(st, budget, gen)) {
+    || (wat.type === 'gedrag' && m.type === 'gedrag' && m.trek === wat.trek && m.d !== wat.d)
+    || (wat.type === 'lijfEraf' && m.type === 'lijfErbij' && m.id === wat.id && m.ti === wat.ti)
+    || (wat.type === 'lijfErbij' && m.type === 'lijfEraf' && m.id === wat.id && m.ti === wat.ti)
+    || (wat.type === 'celEraf' && (m.type === 'celErbij' && m.ti === wat.ti || m.type === 'verschuif' && m.ui === wat.ti))
+    || (wat.type === 'celErbij' && (m.type === 'celEraf' && m.ti === wat.ti || m.type === 'verschuif' && m.ti === wat.ti))
+    || (wat.type === 'verschuif' && (m.type === 'verschuif' || m.type === 'celErbij' && m.ti === wat.ti || m.type === 'celEraf' && m.ti === wat.ui))
+    || (wat.type === 'vorm' && (m.type === 'vorm' || m.type === 'lijf')));
+  for (const k of (st.lichaam ? lijfKandidaten(st, budget, gen) : kandidaten(st, budget, gen))) {
     if (draaitTerug(k.wat)) continue;
     const w = waarde(k.st, id, ctx, pids);
     if (w.tot > besteScore) { besteScore = w.tot; beste = k; besteW = w; }
@@ -663,6 +922,7 @@ function muteer(state, id, ctx, rapport, gen) {
   if (!beste) { st.mp = Math.min(MP_PER_GENERATIE, budget); return; }
   const oud = st.gedrag;
   st.build = beste.st.build;
+  if (beste.st.lichaam) st.lichaam = beste.st.lichaam;
   st.membraan = beste.st.membraan;
   st.gedrag = beste.st.gedrag;
   st.mp = Math.min(MP_PER_GENERATIE, budget - beste.kost);
@@ -722,29 +982,45 @@ function eukaryootKits(st) {
 
 // Een mutant die een eigen plek vindt naast zijn ouder wordt een nieuwe soort.
 // gedwongen = er zijn te weinig soorten over: neem de beste mutant, ook als de plek klein is.
-function soortvorming(state, ctx, rapport, gen, gedwongen = false) {
+// lijf: 'nee' = geen lichamen · 'mag' = ook de sprong naar een lichaam · 'alleen' = alleen die sprong
+// alleenPid = alleen in deze zee (waar de speler zwemt): daar mag de ouder ook klein zijn of uit een buurzee komen
+function soortvorming(state, ctx, rapport, gen, gedwongen = false, lijf = 'nee', spelerLijf = false, alleenPid = null) {
   const ouders = rivalen(state).filter(({ st }) => totaalVan(st) >= (gedwongen ? 30 : 120));
   if (!ouders.length) return false;
   let beste = null;
   for (const { id, st } of ouders) {
+    let lijst;
+    if (st.lichaam) lijst = lijf === 'mag' ? lijfKandidaten(st, 2 * MP_PER_GENERATIE, gen).filter(k => k.wat.type === 'vorm' || k.wat.type === 'lijfErbij') : [];
+    else if (lijf === 'alleen') lijst = lijfKits(st);
+    else lijst = kandidaten(st, 2 * MP_PER_GENERATIE, gen).concat(gen >= 6 ? eukaryootKits(st) : []).concat(lijf === 'mag' ? lijfKits(st) : []);
+    if (!lijst.length) continue;
     for (const pid of Object.keys(st.populaties)) {
+      if (alleenPid && pid !== alleenPid) continue;
       // in een zee waar de ouder talrijk is, of in een buurzee waar hij nog niet leeft
       const hier = st.populaties[pid] >= (gedwongen ? 20 : 60);
-      const buur = st.populaties[pid] <= 0 && PATCHES[pid].buren.some(b => st.populaties[b] >= 100);
+      const buur = st.populaties[pid] <= 0 && PATCHES[pid].buren.some(b => st.populaties[b] >= (alleenPid ? 40 : 100));
       if (!hier && !buur) continue;
       const som = d0 => Object.values(d0.doel).reduce((t, v) => t + v, 0);
       const zonder = som(verdeel(ctx, pid));
-      const lijst = kandidaten(st, 2 * MP_PER_GENERATIE, gen).concat(gen >= 6 ? eukaryootKits(st) : []);
+      // welke vormen van lichamen leven hier al? Een tweede van dezelfde vorm komt er niet bij.
+      const vormenHier = new Set(rivalen(state).filter(r => r.st.lichaam && r.st.populaties[pid] > 0).map(r => r.st.lichaam.vorm));
       for (const k of lijst) {
         if (k.wat.type === 'gedrag' || k.wat.type === 'eraf') continue;
+        if (k.wat.type === 'lijf' && vormenHier.has(k.st.lichaam.vorm)) continue;
         const kk = kunnen(k.st, ctx[pid].patch);
         const scores = nicheScores(kk, k.st, ctx[pid].info, '_nieuw');
         const d = verdeel(ctx, pid, { id: '_nieuw', scores });
         // de nieuwkomer moet zelf kunnen leven én iets benutten wat nu onbenut blijft:
         // een kopie die alleen de plek van zijn ouder deelt is geen nieuwe soort
         const winst = som(d) - zonder;
-        const sc = winst * (0.9 + Math.random() * 0.2);
-        if (d.doel._nieuw >= (gedwongen ? 20 : 45) && (gedwongen || winst >= 30) && (!beste || sc > beste.sc)) {
+        // een lichaam ontstaat het makkelijkst uit een soort die al een kern heeft
+        const sc = (k.wat.type === 'lijf' ? d.doel._nieuw * (st.build.nucleus ? 1.5 : 1) : winst) * (0.9 + Math.random() * 0.2);
+        // een lichaam dat er niet van kan leven sterft meteen weer uit: daar beginnen we niet aan
+        // en een tweede bek naast een bek die de boel al opeet evenmin: het moet iets toevoegen
+        const isLijf = k.wat.type === 'lijf';
+        const genoeg = isLijf ? 42 : gedwongen ? 20 : 45;
+        const voegtToe = isLijf ? winst >= 20 : gedwongen || winst >= 30;
+        if (d.doel._nieuw >= genoeg && voegtToe && (!beste || sc > beste.sc)) {
           const rol = Object.entries(d.inkomen._nieuw).sort((a, b) => b[1] - a[1])[0];
           beste = { sc, k, pid, ouderId: id, rol: rol ? rol[0] : 'glucose', kern: !st.build.nucleus && !!k.st.build.nucleus };
         }
@@ -760,13 +1036,20 @@ function soortvorming(state, ctx, rapport, gen, gedwongen = false) {
     tolerance: { ...ouder.tolerance }, populaties: legePopulaties(), generatie: 0,
     sinds: gen, ouder: ouder.naam, mp: 0, rol: beste.rol,
   };
-  kind.populaties[beste.pid] = 30;
+  if (beste.k.st.lichaam) {
+    kind.lichaam = beste.k.st.lichaam;
+    kind.pas = [{ type: 'lijf', gen }];
+  }
+  kind.populaties[beste.pid] = kind.lichaam ? 45 : 30;
   state[nid] = kind;
-  const anders = beste.kern
-    ? `It has a nucleus: the first of its line to make the leap to a big, complex cell${beste.rol === 'prooi' ? ' — and it swallows other cells whole' : ''}.`
-    : beste.rol !== ouder.rol
-      ? `It lives on ${NICHES[beste.rol].naam} where its parent lives on ${NICHES[ouder.rol].naam}.`
-      : `It does the same job with a different body.`;
+  const eersteLijf = kind.lichaam && !ouder.lichaam;
+  const anders = eersteLijf
+    ? `Its cells stay together and share the work: it is a body, a ${VORMEN[kind.lichaam.vorm].naam} of ${lijfCellen(kind.lichaam)} cells that ${beste.rol === 'lijven' ? 'bites cells off other bodies — yours too' : beste.rol === 'prooi' ? 'swallows single cells whole' : 'lives on ' + NICHES[beste.rol].naam}.${spelerLijf ? ' You are no longer the only giant in the sea.' : ''}`
+    : beste.kern
+      ? `It has a nucleus: the first of its line to make the leap to a big, complex cell${beste.rol === 'prooi' ? ' — and it swallows other cells whole' : ''}.`
+      : beste.rol !== ouder.rol
+        ? `It lives on ${NICHES[beste.rol].naam} where its parent lives on ${NICHES[ouder.rol].naam}.`
+        : `It does the same job with a different body.`;
   rapport.mutaties.unshift(`A new species, ${kind.naam}, split off from ${ouder.naam} in ${PATCHES[beste.pid].naam}. ${anders}`);
   return true;
 }
@@ -776,6 +1059,7 @@ function soortvorming(state, ctx, rapport, gen, gedwongen = false) {
 // ─────────────────────────────────────────────────────────────────────────
 const VONDST = {
   glucose: 'glucose to graze', licht: 'sunlight to live on', sulfide: 'sulfide to live on', ijzer: 'iron to eat', prooi: 'cells to hunt',
+  lijven: 'bodies to bite pieces off',
 };
 const OORZAAK_KRIMP = {
   glucose: 'the free glucose it grazes is running out',
@@ -783,10 +1067,11 @@ const OORZAAK_KRIMP = {
   sulfide: 'the sulfide thinned out',
   ijzer: 'the iron settled out of the water',
   prooi: 'its prey became scarce',
+  lijven: 'there are fewer bodies to feed on',
 };
 const OORZAAK_GROEI = {
   glucose: 'more glucose to graze', licht: 'the sunlight is back', sulfide: 'the water is thick with sulfide',
-  ijzer: 'fresh iron in the water', prooi: 'plenty of prey',
+  ijzer: 'fresh iron in the water', prooi: 'plenty of prey', lijven: 'more bodies to feed on',
 };
 
 // Waarom ging het met deze soort in deze zee op of neer?
@@ -819,7 +1104,8 @@ function oorzaak(state, id, pid, d, vorigCaps, caps, planeet, op) {
 }
 
 // Eén generatie doorrekenen.
-// playerInfo: { patchId, build, zee: { [soortId]: { speler, ander } }, doden } — wat er in het water gebeurde
+// playerInfo: { patchId, build, zee: { [soortId]: { speler, ander } }, doden, multi } — wat er in het water gebeurde,
+//             en of de speler zelf een lichaam is (dan blijft hij niet de enige)
 export function stepGeneration(state, playerInfo, planeet) {
   const rapport = { mutaties: [], verschuivingen: [], speler: '', wereld: [] };
   const meta = state._meta || (state._meta = { gen: 0, volgnr: 1, fossielen: [], caps: null });
@@ -920,8 +1206,23 @@ export function stepGeneration(state, playerInfo, planeet) {
     st.populaties[sp.thuis] = 60;
     state['s' + (meta.volgnr++)] = st;
     rapport.mutaties.unshift(`A new species, ${st.naam}, drifted into ${PATCHES[sp.thuis].naam} from beyond the map.`);
-  } else if (aantal < MIN_SOORTEN) soortvorming(state, ctx2, rapport, gen, true);
-  else if (aantal < MAX_SOORTEN && gen >= 3 && Math.random() < 0.3) soortvorming(state, ctx2, rapport, gen);
+  } else {
+    // lichamen: niet in de jonge zee, pas als er zuurstof genoeg is, en nooit meer dan een paar soorten tegelijk
+    const lijven = rivalen(state).filter(({ st }) => st.lichaam).length;
+    const lijfMag = gen >= CONSTANTS.RIVAL_BODY_FROM_GEN && (!planeet || planeet.zuurstof >= 0.5) && lijven < CONSTANTS.RIVAL_BODY_SPECIES_MAX;
+    const spelerLijf = !!(playerInfo && playerInfo.multi);
+    const lijfOk = gen >= CONSTANTS.RIVAL_BODY_FROM_GEN && (!planeet || planeet.zuurstof >= 0.5);
+    const pidSpeler = playerInfo ? playerInfo.patchId : null;
+    const lijfHier = !!pidSpeler && rivalen(state).filter(({ st }) => st.lichaam && st.populaties[pidSpeler] > 0).length >= 2;
+    if (aantal < MIN_SOORTEN) soortvorming(state, ctx2, rapport, gen, true, lijfMag ? 'mag' : 'nee', spelerLijf);
+    // Ben jij een lichaam, dan blijf je niet de enige: eerst ergens in de zee, en daarna ook in de zee
+    // waar jij zwemt (daar mag er één meer zijn dan het gewone plafond). Dezelfde sprong die jij maakte.
+    else if (lijfOk && spelerLijf && !lijfHier && lijven <= CONSTANTS.RIVAL_BODY_SPECIES_MAX && (lijven === 0 || Math.random() < 0.5)) {
+      if (!soortvorming(state, ctx2, rapport, gen, true, 'alleen', true, pidSpeler) && lijven === 0) soortvorming(state, ctx2, rapport, gen, true, 'alleen', true);
+    }
+    else if (lijfMag && aantal < MAX_SOORTEN && Math.random() < 0.15) soortvorming(state, ctx2, rapport, gen, false, 'alleen', spelerLijf);
+    else if (aantal < MAX_SOORTEN && gen >= 3 && Math.random() < 0.3) soortvorming(state, ctx2, rapport, gen, false, lijfMag ? 'mag' : 'nee', spelerLijf);
+  }
 
   legVast(state, maakContext(state, planeet));
   rapport.verschuivingen = belangrijk.concat(gewoon);
@@ -941,11 +1242,29 @@ export function klapOpPatch(state, pid, factor) {
 // ─────────────────────────────────────────────────────────────────────────
 export function rolNaam(st) { return NICHES[st.rol]?.rol || 'grazer'; }
 
+// Is deze soort een lichaam, en wat voor een? Voor de schermen.
+export function lijfInfo(st) {
+  if (st.lichaam) return { cellen: lijfCellen(st.lichaam), vorm: VORMEN[st.lichaam.vorm].naam };
+  if (st.multi) return { cellen: st.multi.plan.length, vorm: 'body' };
+  return null;
+}
+
+// Welk deel van welke voedselbron houdt de spelersoort in deze zee? Het grootste aandeel eerst.
+// eerste = niemand heeft er meer van dan jij.
+export function spelerAandeel(state, pid, planeet) {
+  const uit = [];
+  for (const n of nicheOverzicht(state, pid, planeet)) {
+    const ik = n.houders.find(h => h.id === 'player');
+    if (ik) uit.push({ id: n.id, naam: NICHES[n.id].naam, deel: ik.deel, eerste: n.houders[0].id === 'player' });
+  }
+  return uit.sort((a, b) => b.deel - a.deel);
+}
+
 export function patchPopulaties(state, pid) {
   const lijst = [];
   for (const { id, st } of rivalen(state)) {
     const pop = st.populaties[pid];
-    if (pop > 0) lijst.push({ id, naam: st.naam, kleur: st.kleur, pop, rol: st.rol, build: st.build });
+    if (pop > 0) lijst.push({ id, naam: st.naam, kleur: st.kleur, pop, rol: st.rol, build: st.build, lijf: lijfInfo(st) });
   }
   return lijst.sort((a, b) => b.pop - a.pop);
 }
@@ -984,6 +1303,7 @@ export function ecosysteemData(state) {
     return {
       id, isPlayer: !!st.isPlayer, naam: st.naam || id, kleur: st.kleur || '#9fb8d4', build: st.build,
       rol: rolNaam(st), nieuw: !st.isPlayer && st.sinds > 0 && (state._meta.gen - st.sinds) <= 2, ouder: st.ouder || null,
+      lijf: lijfInfo(st),
       cellen, totaal, dood: totaal <= 0,
     };
   });
@@ -1001,3 +1321,6 @@ export function ecosysteemData(state) {
   const fossielen = ((state._meta && state._meta.fossielen) || []).slice(-6).reverse();
   return { patchIds, soorten, heersers, fossielen };
 }
+
+// Voor de testgereedschappen in tools/: het binnenwerk van het model.
+export const _binnenwerk = { kunnen, nicheScores, patchContext, verdeel, lijfKits, lijfKandidaten, maakLichaam };

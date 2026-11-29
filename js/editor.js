@@ -181,6 +181,7 @@ export class Editor {
       const tip = editorTip(v.tips, {
         gen: this.spel.generatie, netto: st.atpIn - st.atpUit, hexen: st.hexCount, heeftKern: st.heeftKern,
         multi: !!this.multi, vergrendeld, gemSpec: this.multi ? lichaamInfo(this.multi).gemSpec : 1,
+        cellen: this.multi ? this.multi.plan.length : 1,
         partners: this._layout.filter(o => ['mitochondrion', 'chloroplast', 'chemoplast'].includes(o.id)).length,
       });
       if (tip) { this.tipId = tip.id; document.getElementById('editor-tip-tekst').textContent = tip.tekst; }
@@ -211,7 +212,7 @@ export class Editor {
         <th class="eco-soort">
           <i style="background:${sp.kleur}"></i>
           <span>${sp.naam}${sp.isPlayer ? ' <em>(you)</em>' : ''}${sp.nieuw ? ' <em class="eco-nieuw">new</em>' : ''}</span>
-          <small class="eco-rol">${sp.rol}${sp.ouder ? ` · from ${sp.ouder}` : ''}</small>
+          <small class="eco-rol">${sp.rol}${sp.lijf ? ` · <b class="eco-lijf">${sp.isPlayer ? 'body' : sp.lijf.vorm} of ${sp.lijf.cellen} cells</b>` : ''}${sp.ouder ? ` · from ${sp.ouder}` : ''}</small>
         </th>
         ${cellen}
         <td class="eco-totaal"><b>${sp.totaal}</b></td>
@@ -220,7 +221,7 @@ export class Editor {
 
     document.getElementById('eco-inhoud').innerHTML = `
       <h3>The living sea</h3>
-      <p class="klein">Every species across every patch, and what each one lives on. Numbers are populations; ▲▼ show the change since last generation. ★ marks who rules each patch. Species change with the sea: new ones split off where there is room, and one that finds no living anywhere dies out.</p>
+      <p class="klein">Every species across every patch, and what each one lives on. Numbers are populations, counted in cells: a species of bodies has fewer individuals than its number suggests. ▲▼ show the change since last generation. ★ marks who rules each patch. Species change with the sea: new ones split off where there is room, and one that finds no living anywhere dies out.</p>
       <div class="eco-tabel-wrap">
         <table class="eco-tabel">
           <thead><tr><th class="eco-hoek">Species ╲ Patch</th>${koppen}<th>Total</th></tr></thead>
@@ -851,6 +852,13 @@ export class Editor {
       }
     });
     ctx.restore();
+    // boven is voor: zo zwemt het lichaam
+    ctx.fillStyle = 'rgba(232,246,240,0.5)';
+    ctx.font = `${10 * DPR}px "IBM Plex Mono", monospace`;
+    ctx.textAlign = 'center';
+    ctx.fillText('▲ FRONT', w / 2, 14 * DPR);
+    ctx.fillStyle = 'rgba(232,246,240,0.3)';
+    ctx.fillText('BACK', w / 2, h - 6 * DPR);
   }
 
   toonPlanInfo() {
@@ -870,8 +878,8 @@ export class Editor {
     }
     const touch = document.body.classList.contains('touch');
     el.innerHTML = touch
-      ? `Pick a cell type on the left, then tap an empty spot next to your body to add a cell (${CONSTANTS.BODY_CELL_MP} MP). Tap a cell to give it the selected type. The numbers are the order in which your body grows.`
-      : `Pick a cell type on the left, then click an empty spot next to your body to add a cell (${CONSTANTS.BODY_CELL_MP} MP). Click a cell to give it the selected type; right-click removes it. The numbers are the order in which your body grows.`;
+      ? `Pick a cell type on the left, then tap an empty spot next to your body to add a cell (${CONSTANTS.BODY_CELL_MP} MP). Tap a cell to give it the selected type. The numbers are the order in which your body grows — and grows back when a cell is lost.`
+      : `Pick a cell type on the left, then click an empty spot next to your body to add a cell (${CONSTANTS.BODY_CELL_MP} MP). Click a cell to give it the selected type; right-click removes it. The numbers are the order in which your body grows — and grows back when a cell is lost.`;
   }
 
   updatePlanStats() {
@@ -906,7 +914,8 @@ export class Editor {
       glucose < 0 ? rij('A full store lasts', `${Math.round(vol.storage / -glucose)} s`, vol.storage / -glucose < 90 ? 'var(--gevaar)' : 'var(--inkt)') : rij('Feeds itself', 'yes, in daylight', 'var(--bio)'),
       rij('Speed', `${formatNum(vol.snelheid / 10)}`),
       rij('Storage', `${formatNum(vol.storage)}`),
-      rij('Hit points', `${vol.maxHp}`),
+      rij('Hit points', `${vol.mem.hp} per cell`),
+      rij('Soaks up clouds', `×${formatNum(vol.oppervlak)}${vol.spreiding > 0.25 ? ' · spread out' : vol.spreiding < 0.08 ? ' · compact' : ''}`),
       `<div class="stat-kop">As a single first cell</div>`,
       rij('Resting', `${zin(eenNetto)} /s`, eenNetto >= 0 ? 'var(--bio)' : 'var(--gevaar)'),
       rij('To grow the rest', `${formatNum(groei)} building material`),
@@ -1069,7 +1078,7 @@ export class Editor {
       })()}
       <h4>Inhabitants</h4>
       ${bewoners.length === 0 ? '<p class="leeg">Uninhabited.</p>' : bewoners.map(b =>
-        `<div class="bewoner"><i style="background:${b.kleur}"></i><em>${b.naam}</em><span>${NICHES[b.rol].rol}${b.rol === 'prooi' ? ' ⚔' : ''} · ${b.pop}</span></div>`
+        `<div class="bewoner"><i style="background:${b.kleur}"></i><em>${b.naam}</em><span>${NICHES[b.rol].rol}${b.rol === 'prooi' || b.rol === 'lijven' ? ' ⚔' : ''}${b.lijf ? ` · ${b.lijf.vorm} of ${b.lijf.cellen}` : ''} · ${b.pop}</span></div>`
       ).join('')}
       <h4>Who lives on what</h4>
       ${niches.map(n => `
