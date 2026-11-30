@@ -183,11 +183,21 @@ resize();
 // ——— invoer ———
 addEventListener('keydown', e => {
   if (e.target && e.target.tagName === 'INPUT') return;
-  spel.toetsen[e.key.toLowerCase()] = true;
-  if (e.key === '?' || e.key === 'h') document.getElementById('help').classList.toggle('open');
-  if (e.key === 'm') {
+  const k = e.key.toLowerCase();
+  spel.toetsen[k] = true;
+  if (e.key === '?' || k === 'h') document.getElementById('help').classList.toggle('open');
+  if (k === 'm') {
     const aan = toggleSound();
     document.getElementById('btn-geluid').textContent = aan ? '♪ on' : '♪ off';
+  }
+  if (e.key === 'Escape') {
+    if (document.getElementById('wiki').classList.contains('open')) sluitWiki();
+    else if (document.getElementById('help').classList.contains('open')) document.getElementById('help').classList.remove('open');
+    else if (document.getElementById('over').classList.contains('open')) document.getElementById('over').classList.remove('open');
+    else if (document.getElementById('moeilijkheid').classList.contains('open')) {
+      document.getElementById('moeilijkheid').classList.remove('open');
+      if (spel.status === 'dood') document.getElementById('dood').classList.add('open');
+    }
   }
 });
 addEventListener('keyup', e => { spel.toetsen[e.key.toLowerCase()] = false; });
@@ -397,7 +407,8 @@ function onEditorBevestigd({ layout, membraan, patchId, tolerance, multi }) {
   if (spel.nieuwePatch) migreerSpeler(spel.species, spel.patchId, patchId);
   spel.patchId = patchId;
   if (tolerance) spel.tolerance = tolerance;
-  spel.generatie++;
+  if (!spel.naDood) spel.generatie++;
+  spel.naDood = false;
   bewaar();
   startGeneratie();
 }
@@ -437,9 +448,12 @@ function berekenEfficientie() {
 // ——— delen & dood ———
 function celDeelt() {
   sfx.deel();
+  spel.naDood = false;
   const v = spel.voortgang;
   const hadMacro = v.mijlpalen.includes('macro');
   const build = huidigBuild();
+  // soort meteen gelijkzetten (o.a. na wordMeercellig), vóór mijlpalen, planeet en populatiegroei
+  syncSoort();
   telDeling(v, build);
   const { nieuwOrg, nieuwReis } = checkVoortgang(true);
 
@@ -449,7 +463,6 @@ function celDeelt() {
   const { regels, klap } = stapPlaneet(spel.planeet, spel.species, spel.difficulty, spel.generatie);
   if (klap) klapOpPatch(spel.species, klap.pid, klap.factor);
   const groei = applyPlayerGrowth(spel.species, spel.patchId, eff, redenen, spel.planeet);
-  syncSoort();
   bewaarZee();
   let doden = 0;
   for (const z of Object.values(spel.zee)) doden += z.speler;
@@ -901,8 +914,17 @@ document.querySelectorAll('.diff-kaart').forEach(btn => {
 });
 document.getElementById('btn-diff-terug').addEventListener('click', () => {
   document.getElementById('moeilijkheid').classList.remove('open');
+  if (spel.status === 'dood') document.getElementById('dood').classList.add('open');
 });
 const heeftSave = !!localStorage.getItem(SAVE_KEY);
+// vrijgespeelde lessen al op het titelscherm tonen als je daar de Codex opent
+try {
+  const opgeslagen = JSON.parse(localStorage.getItem(SAVE_KEY));
+  if (opgeslagen && Array.isArray(opgeslagen.unlocked) && opgeslagen.unlocked.length) {
+    spel.unlocked = opgeslagen.unlocked;
+    setUnlocked(spel.unlocked);
+  }
+} catch {}
 const btnVerder = document.getElementById('btn-verder');
 btnVerder.style.display = heeftSave ? '' : 'none';
 btnVerder.addEventListener('click', () => {
@@ -923,6 +945,7 @@ document.getElementById('btn-opnieuw').addEventListener('click', () => { sfx.kli
 document.getElementById('btn-editor-na-dood').addEventListener('click', () => {
   sfx.klik();
   document.getElementById('dood').classList.remove('open');
+  spel.naDood = true;
   spel.rapport = {
     mutaties: [], verschuivingen: [], wereld: [],
     speler: `${spel.soortnaam} lives on in ${PATCHES[spel.patchId].naam} (population ${patchPop()}). Adjust your design and try again!`,

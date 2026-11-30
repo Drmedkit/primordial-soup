@@ -953,6 +953,7 @@ h1, h2, h3 { font-family: var(--font-display); }
 .stat-rij {
   display: flex;
   justify-content: space-between;
+  gap: 10px;
   font-size: 12px;
   padding: 3.5px 0;
   color: var(--inkt-zacht);
@@ -1136,8 +1137,9 @@ h1, h2, h3 { font-family: var(--font-display); }
 @media (max-width: 980px) {
   .editor-grid { grid-template-columns: 230px 1fr; }
   .stats-kolom { display: none; }
-  .kaart-grid { grid-template-columns: 1fr; }
-  .patch-info-scroll { display: none; }
+  .kaart-grid { grid-template-columns: 1fr; grid-template-rows: minmax(260px, 50%) minmax(0, 1fr); }
+  .kaart-houder { overflow: hidden; }
+  .patch-info-scroll { border-left: none; border-top: 1px solid var(--paneel-rand); }
 }
 
 /* ═══════════════════════════════════════════════════════

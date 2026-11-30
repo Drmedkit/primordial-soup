@@ -81,10 +81,12 @@ export class World {
     const p = this.player;
     const a = rand(0, TAU);
     const d = (overal ? Math.sqrt(rand(0, 1)) * LIVE_R : rand(SPAWN_MIN, LIVE_R)) * this.bereik;
+    const amount = CONSTANTS.CHUNK_AMOUNT * rand(0.7, 1.2);
+    const r = rand(22, 34);
     this.chunks.push({
       x: p.x + Math.cos(a) * d, y: p.y + Math.sin(a) * d,
-      amount: CONSTANTS.CHUNK_AMOUNT * rand(0.7, 1.2),
-      r: rand(22, 34), seed: Math.random() * 10,
+      amount, startAmount: amount,
+      r, startR: r, seed: Math.random() * 10,
       // gekartelde vaste vorm (één keer bepaald)
       vorm: Array.from({ length: 9 }, () => 0.7 + Math.random() * 0.5),
     });
@@ -245,7 +247,7 @@ export class World {
           const ruimte = cell.stats.storage - (cell.comp.iron || 0);
           const echt = clamp(CONSTANTS.CHUNK_MINE_RATE * dt, 0, Math.min(k.amount, Math.max(0, ruimte)));
           k.amount -= echt;
-          k.r = Math.max(8, 34 * (k.amount / CONSTANTS.CHUNK_AMOUNT)); // krimpt terwijl je mijnt
+          k.r = Math.max(8, (k.startR || 34) * (k.amount / (k.startAmount || CONSTANTS.CHUNK_AMOUNT))); // krimpt terwijl je mijnt
           cell.comp.iron = (cell.comp.iron || 0) + echt;
           if (cell.isPlayer && echt > 0.001) { this.absorbPulse = Math.min(1, this.absorbPulse + echt); this.spelerOpname += echt; this.spelerIjzer += echt; }
         }
@@ -286,6 +288,7 @@ export class World {
     // botsingen: pilusschade, opslokken en happen. Een lichaam botst per cel: wat je raakt is
     // de cel die er zit, en alleen een cel met een stekel steekt.
     const levend = this.cells.filter(c => !c.dood);
+    for (const c of levend) { c._engulfHit = false; c._hapHit = null; }
     for (let i = 0; i < levend.length; i++) {
       for (let j = i + 1; j < levend.length; j++) {
         const a = levend[i], b = levend[j];
@@ -301,6 +304,17 @@ export class World {
         if (pb > 0 && !b.dood) { a.dader = b.isPlayer ? 'player' : b.species; a.takeDamage(11 * pb * dt, 'pilus', r.ia); }
         this.tryEngulf(a, b, dt, r.ib);
         this.tryEngulf(b, a, dt, r.ia);
+      }
+    }
+    // ontsnapt? opslok- en bijtvoortgang zakken langzaam weer terug naar nul
+    for (const c of levend) {
+      if (!c._engulfHit && c.engulfProgress > 0) c.engulfProgress = Math.max(0, c.engulfProgress - dt * 0.6);
+      if (c.hapT) {
+        for (const k of Object.keys(c.hapT)) {
+          if (c._hapHit && c._hapHit.has(Number(k))) continue;
+          c.hapT[k] -= dt * 0.6;
+          if (c.hapT[k] <= 0) delete c.hapT[k];
+        }
       }
     }
 
@@ -329,7 +343,7 @@ export class World {
           const telt = cell.multi ? Math.max(1, Math.round(cell.multi.plan.length / 3)) : 1; // een heel lichaam is meer dan één cel
           if (cell.dader === 'player') { z.speler += telt; this.spelerDoden++; } else z.ander += telt;
         }
-        if (cell.multi) continue; // de cellen van een lichaam zijn hierboven al karkas geworden
+        if (cell.multi || cell.doodsoorzaak === 'opgeslokt' || cell.doodsoorzaak === 'honger') continue; // opgegeten of verhongerd: geen los karkas erachteraan
         const basis = { x: cell.x, y: cell.y, seed: Math.random() * 10 };
         this.clouds.push({ comp: 'glucose', ...basis, amount: 0.8, r: 70, variant: (Math.random() * 4) | 0 });
         this.clouds.push({ comp: 'ammonia', ...basis, x: cell.x + 26, amount: 0.6, r: 60, variant: (Math.random() * 4) | 0 });
@@ -410,6 +424,7 @@ export class World {
       if (klein.isPlayer && groot.moe > 0) return; // wie net gebeten heeft of moe is laat je even met rust
       if (!klein.hapT) klein.hapT = {};
       klein.hapT[ik] = (klein.hapT[ik] || 0) + dt;
+      (klein._hapHit || (klein._hapHit = new Set())).add(ik);
       klein.celFlits[ik] = Math.max(klein.celFlits[ik], 0.5);
       if (klein.hapT[ik] < CONSTANTS.BITE_SECONDS) return;
       klein.hapT[ik] = 0;
@@ -436,6 +451,7 @@ export class World {
     // en een jager die net van jou gegeten heeft slokt je laatste cel er niet achteraan
     if (klein.isPlayer && groot.multi && groot.moe > 0) return;
     klein.engulfProgress = (klein.engulfProgress || 0) + dt;
+    klein._engulfHit = true;
     if (klein.engulfProgress > 1.6) {
       klein.dader = groot.isPlayer ? 'player' : groot.species;
       klein.takeDamage(9999, 'opgeslokt');
@@ -461,7 +477,10 @@ export class World {
 
   // Een cel van een lichaam afbijten.
   kanHappen(a, b) {
-    return !!b.multi && b.grown >= 2 && a.stats.mem.fysiek <= 1.05 && a.stats.hexCount >= b.stats.hexPerCel * CONSTANTS.ENGULF_SIZE_RATIO;
+    if (!b.multi || b.grown < 2 || a.stats.mem.fysiek > 1.05) return false;
+    let minHex = Infinity;
+    for (let i = 0; i < b.levend.length; i++) if (b.levend[i]) minHex = Math.min(minHex, b.celHexen(i));
+    return a.stats.hexCount >= minHex * CONSTANTS.ENGULF_SIZE_RATIO;
   }
 
   // Kan a deze b kwaad doen? Daar vlucht b voor.

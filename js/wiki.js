@@ -15,7 +15,7 @@ const BIO_ORG = {
   chemoSynthesizingProteins: 'Chemosynthesis: building sugar from hydrogen sulfide instead of light. Real chemolithotrophs at deep-sea vents live this way.',
   chromatophore: 'Pigment-bearing photosynthetic membranes, as in photosynthetic bacteria — simple, early light harvesting.',
   rusticyanin: 'A real copper protein in iron-oxidising bacteria (Acidithiobacillus) that pulls energy straight from iron — literally eating rust.',
-  nitrogenase: 'The real enzyme that fixes inert N₂ gas into usable ammonia. It is hugely energy-costly and oxygen-sensitive — exactly as modelled here.',
+  nitrogenase: 'The real enzyme that fixes inert N₂ gas into usable ammonia. In nature it is hugely energy-costly and oxygen-sensitive; here we model its heavy ATP cost.',
   flagellum: 'A whip-like motor for swimming, spun by ion gradients across the membrane. Fast, but it burns energy.',
   pilus: 'Real pili are hair-like surface appendages; some attach, some attack. Here it is an offensive spike.',
   nucleus: 'The defining step to eukaryotes: DNA wrapped in its own membrane. Large and costly, it unlocks complex organelles — mirroring real cell evolution.',
@@ -420,7 +420,18 @@ function entropiePagina() {
 
 // ── simulatie-motor ──
 let simIds = [];
-function stopSims() { simIds.forEach(id => cancelAnimationFrame(id)); simIds = []; }
+let simEpoch = 0;
+function stopSims() { simEpoch++; simIds.forEach(id => cancelAnimationFrame(id)); simIds = []; }
+function runSim(fn) {
+  const epoch = simEpoch;
+  const idx = simIds.length;
+  const tick = () => {
+    if (epoch !== simEpoch) return;
+    fn();
+    if (epoch === simEpoch) simIds[idx] = requestAnimationFrame(tick);
+  };
+  simIds.push(requestAnimationFrame(tick));
+}
 
 function startSims() {
   const diff = document.querySelector('#wiki-inhoud canvas[data-sim="diffusion"]');
@@ -472,9 +483,8 @@ function simDiffusion(cv) {
     ctx.fillText('Entropy ' + '▲'.repeat(1) + ' ' + Math.round(spreid * 100) + '%', 12, h - 22);
     if (fase === 'spread' && spreid > 0.92) { fase = 'hold'; wacht = 0; }
     if (fase === 'hold') { wacht++; if (wacht > 90) reset(); }
-    simIds.push(requestAnimationFrame(stap));
   };
-  simIds.push(requestAnimationFrame(stap));
+  runSim(stap);
 }
 
 function simPump(cv) {
@@ -507,9 +517,8 @@ function simPump(cv) {
     ctx.fillStyle = atp > 0.2 ? '#ffc14d' : '#ff4d7e'; ctx.fillRect(12, h - 16, (w - 24) * atp, 6);
     const ro = document.getElementById('ent-readout');
     if (ro) ro.textContent = `ATP ${Math.round(atp * 100)}%  ·  order ${Math.round(orde * 100)}%` + (atp <= 0 ? '  ·  entropy winning' : '');
-    simIds.push(requestAnimationFrame(stap));
   };
-  simIds.push(requestAnimationFrame(stap));
+  runSim(stap);
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -611,9 +620,8 @@ function simSelectie(cv) {
     ctx.beginPath(); ctx.moveTo(gemX, 8); ctx.lineTo(gemX, bodem); ctx.stroke();
     const ro = document.getElementById('sel-readout');
     if (ro) ro.textContent = `generation ${gen}  ·  mean ${Math.round((som / N) * 100)}%`;
-    simIds.push(requestAnimationFrame(() => stap()));
   };
-  simIds.push(requestAnimationFrame(() => stap()));
+  runSim(stap);
 }
 
 function clamp01(v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
@@ -732,9 +740,8 @@ function simFotoReactie(cv) {
     ctx.fillStyle = 'rgba(216,242,232,0.55)'; ctx.font = '10px "IBM Plex Mono"';
     ctx.fillText('CO₂  H₂O', links - 6, cy - 30); ctx.fillText('glucose  O₂', rechts - 70, cy - 30);
     if (eq) eq.textContent = dag ? '☀ light driving the reaction' : '🌙 night — reaction stopped';
-    simIds.push(requestAnimationFrame(stap));
   };
-  simIds.push(requestAnimationFrame(stap));
+  runSim(stap);
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -836,9 +843,8 @@ function simGrootte(cv) {
     if (ro) ro.textContent = teGroot
       ? '⚠ too big — the interior is starving. Time for organelles or many cells.'
       : `bigger = more inside per leaky edge → more efficient`;
-    simIds.push(requestAnimationFrame(stap));
   };
-  simIds.push(requestAnimationFrame(stap));
+  runSim(stap);
 }
 
 function simFotoCyclus(cv) {
@@ -874,7 +880,7 @@ function simFotoCyclus(cv) {
     // bovenste baan: plant → dier (O₂ + glucose), alleen overdag zichtbaar
     if (dag) {
       langs(plantX + 34, dierX - 34, cy - 30, flowTop, '#bfe9ff', [[-4, 0], [4, 0]]);
-      langs(plantX + 34, dierX - 34, cy - 44, flowTop + 0.5 % 1, '#ffd970', [[0, 0], [-3, -3], [3, 3]]);
+      langs(plantX + 34, dierX - 34, cy - 44, (flowTop + 0.5) % 1, '#ffd970', [[0, 0], [-3, -3], [3, 3]]);
     }
     // onderste baan: dier → plant (CO₂ + H₂O), altijd
     langs(dierX - 34, plantX + 34, cy + 30, flowBot, '#9fb8b4', [[-4, 0], [4, 0], [0, -5]]);
@@ -884,9 +890,8 @@ function simFotoCyclus(cv) {
     ctx.fillStyle = 'rgba(216,242,232,0.15)'; ctx.fillRect(12, h - 16, w - 24, 6);
     ctx.fillStyle = '#bfe9ff'; ctx.fillRect(12, h - 16, (w - 24) * o2, 6);
     if (ro) ro.textContent = `${dag ? '☀ day' : '🌙 night'}  ·  atmospheric O₂ ${Math.round(o2 * 100)}%` + (dag ? ' ▲' : ' ▼');
-    simIds.push(requestAnimationFrame(stap));
   };
-  simIds.push(requestAnimationFrame(stap));
+  runSim(stap);
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -1023,9 +1028,8 @@ function simEndo(cv) {
     if (ro) ro.textContent = !keuze ? 'Engulfed! Now choose its fate.'
       : keuze === 'digest' ? 'One good meal — then it’s gone.'
       : 'A partnership: ATP every generation, overtaking a single meal and never stopping.';
-    simIds.push(requestAnimationFrame(stap));
   };
-  simIds.push(requestAnimationFrame(stap));
+  runSim(stap);
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -1156,9 +1160,8 @@ function simArbeid(cv) {
     ctx.font = '10px "IBM Plex Mono", monospace';
     ctx.fillText('| = twelve all-rounders', bx, 172);
     if (ro) ro.textContent = s < 0.15 ? 'twelve all-rounders' : s > 0.85 ? `two teams of specialists · +${Math.round(bonus * 100)}%` : `+${Math.round(bonus * 100)}% from the same cells`;
-    simIds.push(requestAnimationFrame(stap));
   };
-  stap();
+  runSim(stap);
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -1293,9 +1296,8 @@ function simHap(cv) {
     if (!los.leeft && !jager) { los.dood = (los.dood || 0) + 1 / 60; if (los.dood > 3.5) { los = { leeft: true, groei: 1 }; } }
     const n = lijf.filter(c => c.leeft).length;
     if (ro) ro.textContent = !los.leeft ? `single cell: eaten  ·  body: ${n} of 12 cells${n < 12 ? ', growing back' : ', whole again'}` : `single cell: alive  ·  body: ${n} of 12 cells`;
-    simIds.push(requestAnimationFrame(stap));
   };
-  stap();
+  runSim(stap);
 }
 
 function zuurstofPagina() {
@@ -1400,7 +1402,6 @@ function simZuurstof(cv) {
     const ro = document.getElementById('o2-readout');
     const wereld = o2 < 0.25 ? 'anoxic world' : o2 < 0.6 ? 'oxygen rising' : 'aerobic world';
     if (ro) ro.textContent = `O₂ ${Math.round(o2 * 100)}%  ·  ${wereld}  ·  anaerobes ${na} / aerobes ${naer}`;
-    simIds.push(requestAnimationFrame(stap));
   };
-  simIds.push(requestAnimationFrame(stap));
+  runSim(stap);
 }

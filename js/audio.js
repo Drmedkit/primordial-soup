@@ -9,7 +9,7 @@ function ensure() {
   if (!ctx) {
     ctx = new (window.AudioContext || window.webkitAudioContext)();
     master = ctx.createGain();
-    master.gain.value = 0.5;
+    master.gain.value = aan ? 0.5 : 0;
     master.connect(ctx.destination);
   }
   if (ctx.state === 'suspended') ctx.resume();

@@ -266,10 +266,12 @@ export class Editor {
       `<div class="stat-rij"><span>${label}</span><strong style="color:${kleur || 'var(--inkt)'}">${waarde}</strong></div>`;
 
     const spec = specialisatie(build);
+    const atpProc = st.atpUit - st.osmo;
     el.innerHTML = [
       `<div class="stat-kop">ATP balance in ${patch.naam}${this.multi ? ' · one cell' : ''}</div>`,
       rij('Production', `+${formatNum(st.atpIn)} /s`, 'var(--bio)'),
       rij('Osmoregulation', `−${formatNum(st.osmo)} /s`, 'var(--warm)'),
+      atpProc > 0.001 ? rij('Processes', `−${formatNum(atpProc)} /s`, 'var(--warm)') : '',
       st.tolPen > 0.001 ? rij('· incl. climate strain', `+${Math.round(st.tolPen * 100)}%`, 'var(--gevaar)') : '',
       rij('Resting', `${zin(netto)} /s`, netto >= 0 ? 'var(--bio)' : 'var(--gevaar)'),
       rij('Swimming', `${zin(zwemNetto)} /s`, zwemNetto >= 0 ? 'var(--bio)' : 'var(--warm)'),
@@ -333,22 +335,23 @@ export class Editor {
 
     const kaartVoor = (id, org, opSlot) => {
       const mistKern = org.vereistKern && !kern;
+      const alKern = id === 'nucleus' && kern;
       const teDuur = org.mp > this.mp;
       const kaart = document.createElement('button');
       const nieuw = this.nieuwOrg.includes(id);
       kaart.className = 'organel-kaart'
         + (this.geselecteerd === id ? ' geselecteerd' : '')
-        + (opSlot ? ' slot' : (mistKern || teDuur ? ' uit' : ''))
+        + (opSlot ? ' slot' : (mistKern || alKern || teDuur ? ' uit' : ''))
         + (nieuw ? ' nieuw' : '');
       kaart.innerHTML = `
         <canvas width="44" height="44"></canvas>
         <span class="ok-naam">${org.naam}</span>
         <span class="ok-mp">${org.mp} MP</span>
-        ${opSlot ? '<span class="ok-slot">🔒 locked</span>' : mistKern ? '<span class="ok-slot">needs nucleus</span>' : ''}
+        ${opSlot ? '<span class="ok-slot">🔒 locked</span>' : mistKern ? '<span class="ok-slot">needs nucleus</span>' : alKern ? '<span class="ok-slot">placed</span>' : ''}
         ${nieuw ? '<span class="ok-nieuw">NEW</span>' : ''}
       `;
       kaart.addEventListener('click', () => {
-        if (opSlot || mistKern) {
+        if (opSlot || mistKern || alKern) {
           // niet te plaatsen, maar wel te bekijken: zo zie je wat je ervoor moet doen
           sfx.fout();
           this.infoId = id;
@@ -525,8 +528,8 @@ export class Editor {
       const kosten = geplaatstNu || o.vers ? 0 : CONSTANTS.REMOVE_ORGANELLE_MP;
       const restitutie = geplaatstNu ? ORGANELLES[o.id].mp : 0;
       if (this.mp < kosten) { sfx.fout(); return; }
-      // kern verwijderen terwijl er kern-organellen zijn? niet toegestaan
-      if (o.id === 'nucleus' && this.layout.some(x => ORGANELLES[x.id].vereistKern)) { sfx.fout(); return; }
+      // laatste kern verwijderen terwijl er kern-organellen zijn? niet toegestaan
+      if (o.id === 'nucleus' && this.layout.filter(x => x.id === 'nucleus').length <= 1 && this.layout.some(x => ORGANELLES[x.id].vereistKern)) { sfx.fout(); return; }
       this.layout = this.layout.filter(x => x !== o);
       this.mp = clamp(this.mp + restitutie - kosten, 0, CONSTANTS.MUTATION_POINTS);
       sfx.klik();
@@ -538,6 +541,7 @@ export class Editor {
     const org = ORGANELLES[this.geselecteerd];
     if (!isUnlocked(this.spel.voortgang, this.geselecteerd)) { sfx.fout(); return; }
     if (org.vereistKern && !this.heeftKern()) { sfx.fout(); return; }
+    if (this.geselecteerd === 'nucleus' && this.heeftKern()) { sfx.fout(); return; }
     if (org.mp > this.mp) { sfx.fout(); return; }
     // passen alle hexen?
     for (const [hq, hr] of org.hexes) {
@@ -545,6 +549,7 @@ export class Editor {
       if (!this.binnenRooster(q, r) || this.bezet(q, r)) { sfx.fout(); return; }
     }
     this.layout.push({ id: this.geselecteerd, q: h.q, r: h.r, nieuw: true });
+    if (this.geselecteerd === 'nucleus') this.geselecteerd = null;
     this.mp -= org.mp;
     sfx.plaats();
     this.updateAlles();
@@ -573,7 +578,7 @@ export class Editor {
     // hover-voorbeeld
     if (this.hover && this.geselecteerd && this.binnenRooster(this.hover.q, this.hover.r)) {
       const org = ORGANELLES[this.geselecteerd];
-      let past = org.mp <= this.mp;
+      let past = org.mp <= this.mp && !(this.geselecteerd === 'nucleus' && this.heeftKern());
       for (const [hq, hr] of org.hexes) {
         const q = this.hover.q + hq, r = this.hover.r + hr;
         if (!this.binnenRooster(q, r) || this.bezet(q, r)) past = false;
@@ -713,7 +718,11 @@ export class Editor {
 
   verwijderType(i) {
     if (this.multi.types.length <= 1 || this.multi.plan.some(c => c.t === i)) { sfx.fout(); return; }
-    if (this.multi.types[i].nieuw) this.mp = clamp(this.mp + CONSTANTS.NEW_CELL_TYPE_MP, 0, CONSTANTS.MUTATION_POINTS);
+    if (this.multi.types[i].nieuw) {
+      let restitutie = CONSTANTS.NEW_CELL_TYPE_MP;
+      for (const o of this.multi.types[i].layout) if (o.nieuw) restitutie += ORGANELLES[o.id].mp;
+      this.mp = clamp(this.mp + restitutie, 0, CONSTANTS.MUTATION_POINTS);
+    }
     this.multi.types.splice(i, 1);
     for (const c of this.multi.plan) if (c.t > i) c.t--;
     this.planType = Math.min(this.planType, this.multi.types.length - 1);
@@ -911,7 +920,9 @@ export class Editor {
       rij('Swimming', `${zin(zwem)} /s`, zwem >= 0 ? 'var(--bio)' : 'var(--warm)'),
       rij('Glucose made', `+${formatNum(vol.glucoseIn, 3)} /s`, vol.glucoseIn > 0.0005 ? 'var(--bio)' : 'var(--inkt-zacht)'),
       rij('Glucose burned', `−${formatNum(vol.glucoseRust, 3)} /s`, 'var(--warm)'),
-      glucose < 0 ? rij('A full store lasts', `${Math.round(vol.storage / -glucose)} s`, vol.storage / -glucose < 90 ? 'var(--gevaar)' : 'var(--inkt)') : rij('Feeds itself', 'yes, in daylight', 'var(--bio)'),
+      glucose < 0
+        ? rij('A full store lasts', `${Math.round(vol.storage / -glucose)} s`, vol.storage / -glucose < 90 ? 'var(--gevaar)' : 'var(--inkt)')
+        : rij('Feeds itself', vol.units.some(u => u.build.chromatophore || u.build.chloroplast) && patch.ambient.sunlight > 0 ? 'yes, in daylight' : 'yes', 'var(--bio)'),
       rij('Speed', `${formatNum(vol.snelheid / 10)}`),
       rij('Storage', `${formatNum(vol.storage)}`),
       rij('Hit points', `${vol.mem.hp} per cell`),

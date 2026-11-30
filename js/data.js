@@ -249,7 +249,7 @@ export const MEMBRANES = {
   },
   chitin: {
     naam: 'Chitin wall', hp: 120, beweging: 0.9, absorptie: 1.0, osmo: 0.8,
-    fysiek: 1.0, toxine: 1.6, wiggle: 0.6, mp: 50,
+    fysiek: 1.15, toxine: 1.6, wiggle: 0.6, mp: 50,
     uitleg: 'Strong, mobile and toxin-resistant — the best of several worlds.',
   },
   calciumCarbonate: {
