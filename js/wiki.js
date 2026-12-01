@@ -98,6 +98,11 @@ const LESSONS = [
 const LES_VIDEO = {
   entropy: { bestand: 'lesson-01', titel: 'A pocket of order', duur: '3 min', les: 'lesson/1/' },
 };
+// De hele lespagina's bij de Codex-lessen (film met stops, een proef, vragen). Ze staan alleen op de site, onder /lesson/N/.
+const LES_PAGINA = { selectie: 3, fotosynthese: 4, zuurstof: 5, grootte: 6, endosymbiose: 7, arbeidsdeling: 9, groot: 10 };
+function paginaLink(id) {
+  return LES_PAGINA[id] ? `<p class="les-pagina"><a href="lesson/${LES_PAGINA[id]}/">Do the whole lesson: a film that stops for things to try, and a simulation →</a></p>` : '';
+}
 function videoBlok(id) {
   const v = LES_VIDEO[id];
   if (!v) return '';
@@ -180,12 +185,12 @@ function lessenHub() {
       <p class="les-actie">${klaar ? 'Open lesson →' : 'Unlocked — content coming soon'}</p>
     </article>`;
   }).join('');
-  return `<p class="les-intro">Lessons unlock as you play — each idea arrives once you’ve lived it in the game.</p>
+  return `<p class="les-intro">Lessons unlock as you play — each idea arrives once you’ve lived it in the game. <a href="lesson/">All ten lessons with films →</a></p>
     <div class="les-grid">${kaarten}</div>`;
 }
 
 function lesArtikel(id) {
-  const terug = `<button class="les-terug" id="les-terug">← All lessons</button>` + videoBlok(id);
+  const terug = `<button class="les-terug" id="les-terug">← All lessons</button>` + videoBlok(id) + paginaLink(id);
   if (id === 'entropy') return terug + entropiePagina();
   if (id === 'selectie') return terug + selectiePagina();
   if (id === 'endosymbiose') return terug + endosymbiosePagina();
