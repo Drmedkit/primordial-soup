@@ -92,6 +92,23 @@ const LESSONS = [
   { id: 'zuurstof', naam: 'The Oxygen Revolution', kleur: '#bfe9ff', teaser: 'How the gas that poisoned life became its greatest fuel.', hint: 'Dive to a low-oxygen patch, or build a mitochondrion', content: true },
   { id: 'groot', naam: 'The Price of Being Big', kleur: '#ffd970', teaser: 'What a body wins, what it pays, and why the sea is still full of single cells.', hint: 'Lose a cell of your body, or outgrow the microscope', content: true },
 ];
+// ── videolessen: een korte film bovenaan de les. De bestanden staan in /video/ en horen niet bij de
+// broncode (zie README); ontbreekt een film, dan verdwijnt het vak en blijft de les zoals hij was.
+const LES_VIDEO = {
+  entropy: { bestand: 'lesson-01', titel: 'A pocket of order', duur: '3 min' },
+};
+function videoBlok(id) {
+  const v = LES_VIDEO[id];
+  if (!v) return '';
+  return `<figure class="les-video" id="les-video">
+    <video controls preload="metadata" playsinline poster="video/${v.bestand}.jpg">
+      <source src="video/${v.bestand}.mp4" type="video/mp4">
+      <track kind="subtitles" srclang="en" label="English" src="video/${v.bestand}.en.vtt" default>
+    </video>
+    <figcaption>Film · ${v.titel} · ${v.duur}</figcaption>
+  </figure>`;
+}
+function stopVideo() { for (const v of document.querySelectorAll('#wiki-inhoud video')) v.pause(); }
 let unlockedIds = new Set(['entropy']);
 let huidigeLes = null; // null = hub-overzicht, anders les-id
 
@@ -108,6 +125,7 @@ export function openWiki(cat) {
 }
 export function sluitWiki() {
   stopSims();
+  stopVideo();
   document.getElementById('wiki').classList.remove('open');
 }
 
@@ -157,7 +175,7 @@ function lessenHub() {
     return `<article class="wiki-kaart les-kaart ${klaar ? 'ontgrendeld' : 'binnenkort'}" ${klaar ? `data-les="${l.id}"` : ''}>
       <div class="les-slot" style="--glow:${l.kleur};color:${l.kleur}">📖</div>
       <h4>${l.naam}</h4>
-      <p class="les-teaser">${l.teaser}</p>
+      <p class="les-teaser">${l.teaser}${LES_VIDEO[l.id] ? ` With a ${LES_VIDEO[l.id].duur} film.` : ''}</p>
       <p class="les-actie">${klaar ? 'Open lesson →' : 'Unlocked — content coming soon'}</p>
     </article>`;
   }).join('');
@@ -166,7 +184,7 @@ function lessenHub() {
 }
 
 function lesArtikel(id) {
-  const terug = `<button class="les-terug" id="les-terug">← All lessons</button>`;
+  const terug = `<button class="les-terug" id="les-terug">← All lessons</button>` + videoBlok(id);
   if (id === 'entropy') return terug + entropiePagina();
   if (id === 'selectie') return terug + selectiePagina();
   if (id === 'endosymbiose') return terug + endosymbiosePagina();
@@ -181,6 +199,13 @@ function lesArtikel(id) {
 function bindLesKnoppen() {
   const t = document.getElementById('les-terug');
   if (t) t.addEventListener('click', () => { huidigeLes = null; toonCat('Lessons'); });
+  // geen film op deze server? Dan het vak weghalen in plaats van een kapotte speler te tonen
+  const fig = document.getElementById('les-video');
+  if (fig) {
+    const weg = () => fig.remove();
+    fig.querySelector('source').addEventListener('error', weg);
+    fig.querySelector('video').addEventListener('error', weg);
+  }
 }
 
 function procesTekst(org) {

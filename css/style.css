@@ -1386,3 +1386,8 @@ body:has(#editor.open) #lesson-toast.zichtbaar { transform: translateX(-50%) tra
 
 /* een soort met een lichaam in het ecosysteem-overzicht */
 .eco-lijf { font-weight: 500; color: var(--glucose); }
+
+/* de film bovenaan een Codex-les */
+.les-video { margin: 18px auto 26px; max-width: 760px; }
+.les-video video { display: block; width: 100%; aspect-ratio: 16 / 9; background: #041a1d; border-radius: 14px; border: 1px solid var(--paneel-rand); }
+.les-video figcaption { margin-top: 8px; font-size: 12px; color: var(--inkt-zacht); text-align: center; }

@@ -38,6 +38,10 @@ After that the game goes on for as long as you like.
 - **Rivals become bodies too.** From about generation 8, once there is enough oxygen, a rival species can make the same leap: a recipe of cell types in one of four shapes (a mat, a clump, a chain, a mouth). The model scores every body as a whole body, counts populations in cells, and adds a sixth niche: the cells of other bodies. Once you are a body yourself, a mouth that lives on bodies turns up in your sea.
 - **A Codex** with every organelle, membrane, compound, patch and mechanic, plus eight interactive lessons (entropy, natural selection, size and energy, endosymbiosis, photosynthesis, division of labour, the oxygen revolution) that unlock as you play.
 
+## Video lessons
+
+A Codex lesson can open with a short film. The first one, *A pocket of order* (3 min, with subtitles), sits at the top of "Entropy & Life". The films are not in this repository: the game looks for `video/lesson-NN.mp4`, `.jpg` (poster) and `.en.vtt` (subtitles) next to `index.html`, and leaves the player out when they are not there. The list of films is `LES_VIDEO` in `js/wiki.js`.
+
 ## Run it
 
 Static site, no build step, no dependencies. Any web server works:
