@@ -94,8 +94,9 @@ const LESSONS = [
 ];
 // ── videolessen: een korte film bovenaan de les. De bestanden staan in /video/ en horen niet bij de
 // broncode (zie README); ontbreekt een film, dan verdwijnt het vak en blijft de les zoals hij was.
+// les: de hele lespagina (langere film met stops, simulaties, vragen); die staat ook alleen op de site.
 const LES_VIDEO = {
-  entropy: { bestand: 'lesson-01', titel: 'A pocket of order', duur: '3 min' },
+  entropy: { bestand: 'lesson-01', titel: 'A pocket of order', duur: '3 min', les: 'lesson/1/' },
 };
 function videoBlok(id) {
   const v = LES_VIDEO[id];
@@ -105,7 +106,7 @@ function videoBlok(id) {
       <source src="video/${v.bestand}.mp4" type="video/mp4">
       <track kind="subtitles" srclang="en" label="English" src="video/${v.bestand}.en.vtt" default>
     </video>
-    <figcaption>Film · ${v.titel} · ${v.duur}</figcaption>
+    <figcaption>Film · ${v.titel} · ${v.duur}${v.les ? ` · <a href="${v.les}">Do the whole lesson: a longer film that stops for things to try</a>` : ''}</figcaption>
   </figure>`;
 }
 function stopVideo() { for (const v of document.querySelectorAll('#wiki-inhoud video')) v.pause(); }

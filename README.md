@@ -40,7 +40,7 @@ After that the game goes on for as long as you like.
 
 ## Video lessons
 
-A Codex lesson can open with a short film. The first one, *A pocket of order* (3 min, with subtitles), sits at the top of "Entropy & Life". The films are not in this repository: the game looks for `video/lesson-NN.mp4`, `.jpg` (poster) and `.en.vtt` (subtitles) next to `index.html`, and leaves the player out when they are not there. The list of films is `LES_VIDEO` in `js/wiki.js`.
+A Codex lesson can open with a short film. The first one, *A pocket of order* (3 min, with subtitles), sits at the top of "Entropy & Life". The films are not in this repository: the game looks for `video/lesson-NN.mp4`, `.jpg` (poster) and `.en.vtt` (subtitles) next to `index.html`, and leaves the player out when they are not there. The list of films is `LES_VIDEO` in `js/wiki.js`. Under the film is a link to the whole lesson (`lesson/1/` on the site): a longer film with real microscope footage that stops five times for something to try, a cell to keep alive, and questions. That page is not in this repository either.
 
 ## Run it
 
